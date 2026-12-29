@@ -4,12 +4,30 @@ import GoogleProvider from "next-auth/providers/google";
 import fs from "fs";
 import path from "path";
 
+import { env } from "~/env";
 import { db } from "~/server/db";
 
-// Load Google OAuth credentials from the JSON file
-const googleKeysPath = path.join(process.cwd(), "gcp-oauth.keys.json");
-const googleKeys = JSON.parse(fs.readFileSync(googleKeysPath, "utf8"));
-const { client_id, client_secret } = googleKeys.installed;
+/**
+ * Google OAuth credentials come from GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (how Vercel is set up).
+ * Locally, a gcp-oauth.keys.json at the repo root (gitignored) is still read when present and
+ * takes precedence, so existing local setups keep working.
+ */
+function loadGoogleCredentials(): { clientId: string; clientSecret: string } {
+  const keysPath = path.join(process.cwd(), "gcp-oauth.keys.json");
+  if (fs.existsSync(keysPath)) {
+    const keys = JSON.parse(fs.readFileSync(keysPath, "utf8")) as {
+      installed?: { client_id?: string; client_secret?: string };
+      web?: { client_id?: string; client_secret?: string };
+    };
+    const creds = keys.installed ?? keys.web;
+    if (creds?.client_id && creds.client_secret) {
+      return { clientId: creds.client_id, clientSecret: creds.client_secret };
+    }
+  }
+  return { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET };
+}
+
+const { clientId, clientSecret } = loadGoogleCredentials();
 
 /**
  * Module augmentation for `next-auth` types. Allows us to add custom properties to the `session`
@@ -50,8 +68,8 @@ export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(db),
   providers: [
     GoogleProvider({
-      clientId: client_id,
-      clientSecret: client_secret,
+      clientId,
+      clientSecret,
       authorization: {
         params: {
           prompt: "consent",

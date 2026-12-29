@@ -23,7 +23,7 @@ export default function LinkDetailPage() {
   }
   
   if (!link) {
-    return <div className="p-8">Link not found or you don't have access</div>;
+    return <div className="p-8">Link not found or you don&apos;t have access</div>;
   }
   
   return (

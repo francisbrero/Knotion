@@ -11,6 +11,8 @@ A web highlight and annotation tool with threaded discussions built on the [T3 S
 
 ## Development
 
+Requires Node 20 (`.nvmrc`) and pnpm 9. Copy `.env.example` to `.env` and fill in the Pusher and Google OAuth values.
+
 ```bash
 # Install dependencies
 pnpm install
@@ -49,9 +51,13 @@ Knotion uses SQLite for simplicity. On Vercel:
 - The database is stored at `/var/data/knotion.db`
 - Prisma migrations run automatically during build
 
+## Coding agents
+
+Repo instructions for coding agents live in [AGENTS.md](AGENTS.md), which Codex reads directly. `CLAUDE.md` (Claude Code) and `GEMINI.md` (Gemini CLI) import it.
+
 ## Technologies
 
-- Next.js 14
+- Next.js 15
 - TypeScript
 - tRPC
 - Tailwind CSS

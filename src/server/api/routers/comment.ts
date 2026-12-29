@@ -2,6 +2,27 @@ import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "../trpc";
 import { pusherServer, getCommentChannelName, getUserChannelName } from "~/lib/pusher";
 
+/**
+ * Prisma filter for links in a collection the user joined by accepting an invitation.
+ * Without an email there is nothing to match, so it grants no access.
+ */
+const sharedViaAcceptedInvitation = (email: string | null | undefined) =>
+  email
+    ? [
+        {
+          collections: {
+            some: {
+              collection: {
+                invitations: {
+                  some: { inviteeEmail: email, acceptedAt: { not: null } },
+                },
+              },
+            },
+          },
+        },
+      ]
+    : [];
+
 export const commentRouter = createTRPCRouter({
   create: protectedProcedure
     .input(
@@ -17,6 +38,7 @@ export const commentRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const { linkId, text, rangeStart, rangeEnd, rangeSelector, parentId } = input;
       const userId = ctx.session.user.id;
+      const userEmail = ctx.session.user.email;
 
       // Check if the link exists and the user has access
       const link = await ctx.db.link.findFirst({
@@ -24,19 +46,7 @@ export const commentRouter = createTRPCRouter({
           id: linkId,
           OR: [
             { ownerId: userId }, // User is the owner
-            {
-              collections: {
-                some: {
-                  collection: {
-                    members: {
-                      some: {
-                        userId,
-                      },
-                    },
-                  },
-                },
-              },
-            }, // User is a member of a collection that has this link
+            ...sharedViaAcceptedInvitation(userEmail),
           ],
         },
       });
@@ -153,6 +163,7 @@ export const commentRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const { linkId } = input;
       const userId = ctx.session.user.id;
+      const userEmail = ctx.session.user.email;
 
       // Check if the user has access to the link
       const link = await ctx.db.link.findFirst({
@@ -160,19 +171,7 @@ export const commentRouter = createTRPCRouter({
           id: linkId,
           OR: [
             { ownerId: userId }, // User is the owner
-            {
-              collections: {
-                some: {
-                  collection: {
-                    members: {
-                      some: {
-                        userId,
-                      },
-                    },
-                  },
-                },
-              },
-            }, // User is a member of a collection that has this link
+            ...sharedViaAcceptedInvitation(userEmail),
           ],
         },
       });

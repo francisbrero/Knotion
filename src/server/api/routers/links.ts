@@ -119,14 +119,12 @@ export const linksRouter = createTRPCRouter({
             },
           });
 
-          if (!tag) {
-            tag = await ctx.db.tag.create({
-              data: {
-                name: tagName,
-                ownerId: session.user.id,
-              },
-            });
-          }
+          tag ??= await ctx.db.tag.create({
+            data: {
+              name: tagName,
+              ownerId: session.user.id,
+            },
+          });
 
           // Then create the link-tag association
           await ctx.db.linkTag.create({
@@ -291,14 +289,12 @@ export const linksRouter = createTRPCRouter({
             },
           });
 
-          if (!tag) {
-            tag = await ctx.db.tag.create({
-              data: {
-                name: tagName,
-                ownerId: session.user.id,
-              },
-            });
-          }
+          tag ??= await ctx.db.tag.create({
+            data: {
+              name: tagName,
+              ownerId: session.user.id,
+            },
+          });
 
           // Then create the link-tag association
           await ctx.db.linkTag.create({
@@ -380,14 +376,12 @@ export const linksRouter = createTRPCRouter({
             },
           });
 
-          if (!tag) {
-            tag = await ctx.db.tag.create({
-              data: {
-                name: tagName,
-                ownerId: session.user.id,
-              },
-            });
-          }
+          tag ??= await ctx.db.tag.create({
+            data: {
+              name: tagName,
+              ownerId: session.user.id,
+            },
+          });
 
           // Then create the link-tag association
           await ctx.db.linkTag.create({

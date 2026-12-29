@@ -33,7 +33,7 @@ There is no test suite yet. CI (`.github/workflows/ci.yml`, on pushes and PRs to
 
 - `src/env.js` (t3-env + zod) validates env vars at import time, and `next.config.js` imports it, so a missing var fails `dev`, `lint` and `build`. `SKIP_ENV_VALIDATION=1` bypasses validation, but it also drops the schema defaults, and `src/lib/pusher.ts` then crashes at import. CI instead sets placeholder values (see `ci.yml`). Run local builds the same way.
 - When you add a var, update the zod schema and `runtimeEnv` in `src/env.js`, and `.env.example`.
-- Pusher vars have no defaults and are required: `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`, `NEXT_PUBLIC_PUSHER_KEY`. The clusters default to `us3`.
+- Pusher vars have no defaults and are required: `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`. The clusters default to `us3`. The browser's key and cluster fall back to `PUSHER_KEY` / `PUSHER_CLUSTER` unless `NEXT_PUBLIC_PUSHER_KEY` / `NEXT_PUBLIC_PUSHER_CLUSTER` are set: the `runtimeEnv` in `src/env.js` resolves the fallback and the `env` block in `next.config.js` inlines it into the client bundle.
 - Google OAuth (`src/server/auth.ts`): a gitignored `gcp-oauth.keys.json` at the repo root (`installed` or `web` client) wins when present. Otherwise `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are used. Without either, sign-in uses dummy values and fails.
 - Local DB: `DATABASE_URL="file:./db.sqlite"`, which resolves to `prisma/db.sqlite`.
 

@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(: harness-step:*)",
+      "Bash(SKIP_PRE_PR_GATE=1 git push:*)",
+      "Bash(SKIP_PRE_PR_GATE=1 gh pr create:*)"
+    ]
+  },
+  "enabledPlugins": {
+    "hg@hg-sdlc": true
+  },
+  "extraKnownMarketplaces": {
+    "hg-sdlc": {
+      "source": {
+        "source": "github",
+        "repo": "HGInsights/claude-code-setup"
+      }
+    }
+  }
+}

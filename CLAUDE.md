@@ -47,7 +47,7 @@ CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`
 | web | Vercel (project `knotion`) | https://knotion.vercel.app | /api/health | repo root, `master` |
 
 - Production needs the Vercel project to have Google OAuth credentials and a persistent database before the app works end to end; check the latest production deployment before assuming the URL serves.
-- `/api/health` runs a Prisma `SELECT 1` and answers 200 `{ "ok": true }`, or 503 when the database is unreachable. Until production has a hosted database, expect 503 there.
+- `/api/health` queries the `User` table (no rows read) and answers 200 `{ "ok": true }`, or 503 when the database is unreachable, empty or unmigrated. Until production has a hosted database, expect 503 there.
 - A second Vercel project, `knotion-9b63` (knotion-9b63.vercel.app), also builds every push. It has no env vars and is probably a duplicate.
 - Secrets live in the Vercel dashboard and in a local `.env` (gitignored), never in the repo. Only values safe in a browser go in `NEXT_PUBLIC_` variables.
 - The Vercel build is `pnpm build` (`vercel.json`). It does not run migrations.

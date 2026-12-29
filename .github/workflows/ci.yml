@@ -12,7 +12,7 @@ jobs:
     env:
       # Placeholders so src/env.js validates and modules that read env at import time load.
       # Nothing in CI talks to the database, Google or Pusher.
-      DATABASE_URL: "file:./db.sqlite"
+      DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
       PUSHER_APP_ID: "ci"
       PUSHER_KEY: "ci"
       PUSHER_SECRET: "ci"

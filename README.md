@@ -53,7 +53,7 @@ Knotion uses SQLite for simplicity. On Vercel:
 
 ## Coding agents
 
-Repo instructions for coding agents live in [AGENTS.md](AGENTS.md), which Codex reads directly. `CLAUDE.md` (Claude Code) and `GEMINI.md` (Gemini CLI) import it.
+Repo instructions for coding agents live in [CLAUDE.md](CLAUDE.md). `AGENTS.md` (Codex) is a symlink to it, and `GEMINI.md` (Gemini CLI) imports it.
 
 ## Technologies
 

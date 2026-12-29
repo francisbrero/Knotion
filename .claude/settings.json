@@ -7,13 +7,20 @@
     ]
   },
   "enabledPlugins": {
-    "hg@hg-sdlc": true
+    "hg@hg-sdlc": true,
+    "sdlc@francisbrero": true
   },
   "extraKnownMarketplaces": {
     "hg-sdlc": {
       "source": {
         "source": "github",
         "repo": "HGInsights/claude-code-setup"
+      }
+    },
+    "francisbrero": {
+      "source": {
+        "source": "github",
+        "repo": "francisbrero/claude-sdlc"
       }
     }
   }

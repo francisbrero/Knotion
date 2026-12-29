@@ -6,6 +6,13 @@ import "./src/env.js";
 
 /** @type {import("next").NextConfig} */
 const config = {
+  // metascraper pulls in re2, a native module webpack can't bundle; load these from node_modules at runtime.
+  serverExternalPackages: [
+    "metascraper",
+    "metascraper-title",
+    "metascraper-description",
+    "re2",
+  ],
   eslint: {
     ignoreDuringBuilds: true,
   },

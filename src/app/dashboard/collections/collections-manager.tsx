@@ -219,7 +219,7 @@ export default function CollectionsManager() {
         <div className="text-center py-8">Loading collections...</div>
       ) : !collections || collections.length === 0 ? (
         <div className="text-center py-8 text-gray-500">
-          No collections found. Create your first collection by clicking the "Add Collection" button.
+          No collections found. Create your first collection by clicking the &quot;Add Collection&quot; button.
         </div>
       ) : (
         <Table>

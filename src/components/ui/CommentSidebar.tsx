@@ -14,9 +14,9 @@ type Comment = {
   linkId: string;
   createdAt: Date;
   parentId: string | null;
-  rangeStart: number;
-  rangeEnd: number;
-  rangeSelector: string;
+  rangeStart: number | null;
+  rangeEnd: number | null;
+  rangeSelector: string | null;
   author: {
     id: string;
     name: string | null;
@@ -63,7 +63,7 @@ export function CommentSidebar({ linkId, onClose }: CommentSidebarProps) {
             if (comment.id === data.comment.parentId) {
               return {
                 ...comment,
-                replies: [...(comment.replies || []), data.comment]
+                replies: [...(comment.replies ?? []), data.comment]
               };
             }
             return comment;
@@ -108,13 +108,13 @@ export function CommentSidebar({ linkId, onClose }: CommentSidebarProps) {
     <Card key={comment.id} className="mb-4">
       <CardHeader className="flex flex-row items-center gap-4 pb-2">
         <Avatar className="h-8 w-8">
-          <AvatarImage src={comment.author.image || undefined} alt={comment.author.name || "User"} />
+          <AvatarImage src={comment.author.image ?? undefined} alt={comment.author.name ?? "User"} />
           <AvatarFallback>
-            {comment.author.name?.charAt(0) || "U"}
+            {comment.author.name?.charAt(0) ?? "U"}
           </AvatarFallback>
         </Avatar>
         <div>
-          <p className="text-sm font-medium">{comment.author.name || "Anonymous"}</p>
+          <p className="text-sm font-medium">{comment.author.name ?? "Anonymous"}</p>
           <p className="text-xs text-muted-foreground">
             {new Date(comment.createdAt).toLocaleString()}
           </p>
@@ -160,7 +160,7 @@ export function CommentSidebar({ linkId, onClose }: CommentSidebarProps) {
             <Button 
               size="sm" 
               onClick={() => handleSubmitComment(comment.id)}
-              disabled={createCommentMutation.isLoading}
+              disabled={createCommentMutation.isPending}
             >
               Reply
             </Button>
@@ -193,7 +193,7 @@ export function CommentSidebar({ linkId, onClose }: CommentSidebarProps) {
             />
             <Button 
               onClick={() => handleSubmitComment()}
-              disabled={createCommentMutation.isLoading}
+              disabled={createCommentMutation.isPending}
               className="w-full"
             >
               Comment

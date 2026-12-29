@@ -36,6 +36,15 @@ export default tseslint.config(
     },
   },
   {
+    // NextAuth v4's default export is typed loosely.
+    files: ["src/app/api/auth/**/route.ts"],
+    rules: {
+      "@typescript-eslint/no-unsafe-call": "off",
+      "@typescript-eslint/no-unsafe-return": "off",
+      "@typescript-eslint/no-unsafe-assignment": "off",
+    },
+  },
+  {
     linterOptions: {
       reportUnusedDisableDirectives: true,
     },

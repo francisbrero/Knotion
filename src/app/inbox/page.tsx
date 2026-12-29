@@ -7,9 +7,6 @@ import { formatDistanceToNow } from "date-fns";
 import { pusherClient, getUserChannelName } from "~/lib/pusher";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import type { RouterOutputs } from "~/trpc/shared";
-
-type NotificationList = RouterOutputs["notifications"]["list"];
 
 export default function InboxPage() {
   const { data: session, status } = useSession();

@@ -195,7 +195,7 @@ export default function TagsManager() {
         <div className="text-center py-8">Loading tags...</div>
       ) : !tags || tags.length === 0 ? (
         <div className="text-center py-8 text-gray-500">
-          No tags found. Create your first tag by clicking the "Add Tag" button.
+          No tags found. Create your first tag by clicking the &quot;Add Tag&quot; button.
         </div>
       ) : (
         <Table>

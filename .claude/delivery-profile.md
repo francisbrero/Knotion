@@ -37,7 +37,7 @@ note. Without the row, the session classifies the numstat output. -->
 |---|---|
 | setup | pnpm install --frozen-lockfile |
 | check | SKIP_ENV_VALIDATION=1 pnpm check |
-| test | DATABASE_URL=file:./db.sqlite PUSHER_APP_ID=ci PUSHER_KEY=ci PUSHER_SECRET=ci NEXT_PUBLIC_PUSHER_KEY=ci pnpm build |
+| test | DATABASE_URL=postgresql://ci:ci@localhost:5432/ci DATABASE_URL_UNPOOLED=postgresql://ci:ci@localhost:5432/ci PUSHER_APP_ID=ci PUSHER_KEY=ci PUSHER_SECRET=ci NEXT_PUBLIC_PUSHER_KEY=ci pnpm build |
 | pre-PR gate | SKIP_ENV_VALIDATION=1 pnpm check |
 
 ## Testing

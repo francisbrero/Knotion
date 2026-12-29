@@ -32,7 +32,7 @@ Knotion is configured for automated deployment to Vercel.
 
 1. Connect your GitHub repository to a Vercel project
 2. Add the following environment variables in your Vercel project settings:
-   - `DATABASE_URL="file:/var/data/knotion.db"`  
+   - `DATABASE_URL` and `DATABASE_URL_UNPOOLED` from Neon (pooled and direct connection strings)
    - `NEXTAUTH_URL="https://your-production-url.vercel.app"`
    - `NEXTAUTH_SECRET="your-secure-nextauth-secret"`  
    - `GOOGLE_CLIENT_ID="your-google-client-id"`
@@ -45,11 +45,9 @@ The CI pipeline will automatically:
 - Run tests on GitHub Actions for each PR
 - Build and deploy your app on Vercel when merged to main
 
-### SQLite on Vercel
+### Database
 
-Knotion uses SQLite for simplicity. On Vercel:
-- The database is stored at `/var/data/knotion.db`
-- Prisma migrations run automatically during build
+Knotion uses Neon Postgres. Production deploys apply Prisma migrations before the build; preview builds don't. See [deployment.md](deployment.md).
 
 ## Coding agents
 
@@ -62,7 +60,7 @@ Repo instructions for coding agents live in [CLAUDE.md](CLAUDE.md). `AGENTS.md` 
 - tRPC
 - Tailwind CSS
 - NextAuth
-- Prisma with SQLite
+- Prisma with Neon Postgres
 - shadcn/ui
 - Pusher Channels (real-time)
 - Chrome Manifest V3 extension

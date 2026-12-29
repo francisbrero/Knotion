@@ -6,13 +6,13 @@ It is the one instruction file for every coding agent: `AGENTS.md` (Codex) is a 
 
 ## What this is
 
-Knotion is a web highlight and annotation tool: users sign in with Google, save links with tags and collections, and highlight and comment on pages in threaded discussions, shared through collection invitations. It is a T3 app (Next.js 15 App Router, tRPC v11, Prisma on SQLite, NextAuth v4, Tailwind v4, shadcn/ui) plus a Chrome MV3 extension in `extension/`. `prd.md` holds the MVP spec as 10 numbered tasks. Read it before building a feature it already describes.
+Knotion is a web highlight and annotation tool: users sign in with Google, save links with tags and collections, and highlight and comment on pages in threaded discussions, shared through collection invitations. It is a T3 app (Next.js 15 App Router, tRPC v11, Prisma on Neon Postgres, NextAuth v4, Tailwind v4, shadcn/ui) plus a Chrome MV3 extension in `extension/`. `prd.md` holds the MVP spec as 10 numbered tasks. Read it before building a feature it already describes.
 
 ## Stack
 
 - **Frontend and API**: one Next.js app at the repo root. tRPC is served from `/api/trpc` and NextAuth from `/api/auth`. Vercel's GitHub integration deploys it: every PR gets a preview, and `master` goes to production. There is no separate backend service.
-- **Database**: SQLite through Prisma (`prisma/schema.prisma`, migrations in `prisma/migrations/`). Vercel functions have no persistent disk, so production needs a hosted database before data survives a deploy. Until then, `deployment.md`'s `/var/data/knotion.db` path won't persist.
-  A migration must run on a non-empty database, and the running code must keep working while a deploy rolls over (add first, remove in a later PR). The Vercel build doesn't run migrations.
+- **Database**: Neon Postgres (project `plain-term-05217999`, branch `production`; `neon.ts` holds the branch policy and `.neon` links the checkout) through Prisma (`prisma/schema.prisma`, migrations in `prisma/migrations/`). The app queries through node-postgres (`@prisma/adapter-pg`, `src/server/db.ts`) on the pooled endpoint `DATABASE_URL`. Prisma Migrate uses the direct endpoint `DATABASE_URL_UNPOOLED` (`directUrl`).
+  A migration must run on a non-empty database, and the running code must keep working while a deploy rolls over (add first, remove in a later PR). Production deploys apply migrations before building (`scripts/vercel-build.sh`); preview builds never do.
 - **Real-time**: Pusher Channels.
 - **Chrome extension**: `extension/`, built separately with esbuild and loaded unpacked.
 
@@ -32,7 +32,7 @@ Knotion is a web highlight and annotation tool: users sign in with Google, save 
 | Test | none yet: no test suite |
 | Build | `pnpm build` |
 | Run locally | `pnpm dev` (next dev --turbo on :3000) |
-| Migration status | `pnpm prisma migrate status` |
+| Migration status | `pnpm prisma migrate status` (reads `.env`, not `.env.local`) |
 | New migration | `pnpm db:generate` (prisma migrate dev, after editing `schema.prisma`) |
 | Reset DB / seed | `pnpm db:reset` / `pnpm prisma db seed` |
 | Extension build | `pnpm extension:build` (esbuild -> `extension/dist`) |
@@ -47,10 +47,9 @@ CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`
 | web | Vercel (project `knotion`) | https://knotion.vercel.app | /api/health | repo root, `master` |
 
 - Production needs the Vercel project to have Google OAuth credentials and a persistent database before the app works end to end; check the latest production deployment before assuming the URL serves.
-- `/api/health` queries the `User` table (no rows read) and answers 200 `{ "ok": true }`, or 503 when the database is unreachable, empty or unmigrated. Until production has a hosted database, expect 503 there.
-- A second Vercel project, `knotion-9b63` (knotion-9b63.vercel.app), also builds every push. It has no env vars and is probably a duplicate.
+- `/api/health` queries the `User` table (no rows read) and answers 200 `{ "ok": true }`, or 503 when the database is unreachable, empty or unmigrated.
 - Secrets live in the Vercel dashboard and in a local `.env` (gitignored), never in the repo. Only values safe in a browser go in `NEXT_PUBLIC_` variables.
-- The Vercel build is `pnpm build` (`vercel.json`). It does not run migrations.
+- The Vercel build is `sh scripts/vercel-build.sh` (`vercel.json`): `prisma migrate deploy` when `VERCEL_ENV=production`, then `pnpm build`. Production needs `DATABASE_URL` and `DATABASE_URL_UNPOOLED` from Neon.
 
 ## Environment
 
@@ -58,7 +57,7 @@ CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`
 - When you add a var, update the zod schema and `runtimeEnv` in `src/env.js`, and `.env.example`.
 - Pusher vars have no defaults and are required: `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`. The clusters default to `us3`. The browser's key and cluster fall back to `PUSHER_KEY` / `PUSHER_CLUSTER` unless `NEXT_PUBLIC_PUSHER_KEY` / `NEXT_PUBLIC_PUSHER_CLUSTER` are set: the `runtimeEnv` in `src/env.js` resolves the fallback and the `env` block in `next.config.js` inlines it into the client bundle.
 - Google OAuth (`src/server/auth.ts`): a gitignored `gcp-oauth.keys.json` at the repo root (`installed` or `web` client) wins when present. Otherwise `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are used. Without either, sign-in uses dummy values and fails.
-- Local DB: `DATABASE_URL="file:./db.sqlite"`, which resolves to `prisma/db.sqlite`.
+- Local DB: copy `.env.example` to `.env`, then `neon env pull --file .env` (the `neon` CLI, `npm i -g neon`) writes `DATABASE_URL` and `DATABASE_URL_UNPOOLED` into it. Next reads `.env.local` too, but the Prisma CLI reads only `.env`. For work that writes or migrates, use your own Neon branch (`neon checkout <name> --create`), not `production`.
 
 ## Architecture
 
@@ -67,7 +66,7 @@ CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`
 - Use `src/trpc/react.tsx` on the client (`api` hooks, `RouterInputs`/`RouterOutputs`). `src/trpc/server.ts` is a dummy stub with no RSC caller, so server components call Prisma or `createCaller` directly.
 - `next.config.js` lists metascraper and `re2` in `serverExternalPackages`, because webpack can't bundle `re2`'s `.node` binary. Do the same for any other native dependency.
 
-**Data model** (`prisma/schema.prisma`, SQLite). Every resource is owner-scoped by `ownerId`. `Link` relates many-to-many to `Tag` and `Collection` through the explicit join models `LinkTag` and `LinkCollection`. `Comment` is threaded through a self-relation (`parentId`) and stores the highlight anchor in `rangeStart`/`rangeEnd`/`rangeSelector`. Sharing goes through `Invitation` (by `inviteeEmail`, role VIEW/COMMENT/EDIT) on a `Collection`. There is no members table, so access means owning the link or holding an accepted invitation to a collection that contains it (`sharedViaAcceptedInvitation` in `routers/comment.ts`). SQLite has no enums, so enum-like fields (`visibility`, `role`, `Notification.type`) are plain strings.
+**Data model** (`prisma/schema.prisma`, Postgres). Every resource is owner-scoped by `ownerId`. `Link` relates many-to-many to `Tag` and `Collection` through the explicit join models `LinkTag` and `LinkCollection`. `Comment` is threaded through a self-relation (`parentId`) and stores the highlight anchor in `rangeStart`/`rangeEnd`/`rangeSelector`. Sharing goes through `Invitation` (by `inviteeEmail`, role VIEW/COMMENT/EDIT) on a `Collection`. There is no members table, so access means owning the link or holding an accepted invitation to a collection that contains it (`sharedViaAcceptedInvitation` in `routers/comment.ts`). Enum-like fields (`visibility`, `role`, `Notification.type`) are plain strings, a leftover from SQLite.
 
 **Real-time (Pusher).** `src/lib/pusher.ts` exports a server client, a browser client and the channel names: `link-{linkId}` (`new-comment`) and `user-{userId}` (`new-notification`). A comment mutation writes the `Notification` row and triggers Pusher in the same call. `CommentSidebar`, `NotificationBell` and `app/inbox` subscribe.
 

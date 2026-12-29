@@ -2,12 +2,17 @@
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
 generator client {
-    provider = "prisma-client-js"
+    provider        = "prisma-client-js"
+    // The app queries through node-postgres (@prisma/adapter-pg); see src/server/db.ts.
+    previewFeatures = ["driverAdapters"]
 }
 
+// Neon Postgres. DATABASE_URL is the pooled (-pooler) endpoint for app traffic;
+// Prisma Migrate needs the direct endpoint, DATABASE_URL_UNPOOLED.
 datasource db {
-    provider = "sqlite"
-    url      = env("DATABASE_URL")
+    provider  = "postgresql"
+    url       = env("DATABASE_URL")
+    directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 // NextAuth Models
@@ -82,7 +87,7 @@ model Link {
     comments    Comment[]
 
     @@index([ownerId])
-    @@index([url])
+    @@index([url], type: Hash) // Hash, not B-tree: B-tree entries cap at ~2.7 KB and URLs can be longer
 }
 
 model Tag {

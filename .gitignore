@@ -49,3 +49,4 @@ yarn-error.log*
 # local agent state (Claude Code worktrees and personal settings)
 .claude/worktrees/
 .claude/settings.local.json
+.sdlc/

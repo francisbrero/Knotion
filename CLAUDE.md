@@ -57,7 +57,7 @@ CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`
 - When you add a var, update the zod schema and `runtimeEnv` in `src/env.js`, and `.env.example`.
 - Pusher vars have no defaults and are required: `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`. The clusters default to `us3`. The browser's key and cluster fall back to `PUSHER_KEY` / `PUSHER_CLUSTER` unless `NEXT_PUBLIC_PUSHER_KEY` / `NEXT_PUBLIC_PUSHER_CLUSTER` are set: the `runtimeEnv` in `src/env.js` resolves the fallback and the `env` block in `next.config.js` inlines it into the client bundle.
 - Google OAuth (`src/server/auth.ts`): a gitignored `gcp-oauth.keys.json` at the repo root (`installed` or `web` client) wins when present. Otherwise `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are used. Without either, sign-in uses dummy values and fails.
-- Local DB: copy `.env.example` to `.env`, then `neon env pull` (the `neon` CLI, `npm i -g neon`) writes `DATABASE_URL` and `DATABASE_URL_UNPOOLED` into it. Next reads `.env.local` too, but the Prisma CLI reads only `.env`. For work that writes or migrates, use your own Neon branch (`neon checkout <name> --create`), not `production`.
+- Local DB: copy `.env.example` to `.env`, then `neon env pull --file .env` (the `neon` CLI, `npm i -g neon`) writes `DATABASE_URL` and `DATABASE_URL_UNPOOLED` into it. Next reads `.env.local` too, but the Prisma CLI reads only `.env`. For work that writes or migrates, use your own Neon branch (`neon checkout <name> --create`), not `production`.
 
 ## Architecture
 

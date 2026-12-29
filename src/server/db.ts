@@ -16,6 +16,9 @@ const createPrismaClient = () =>
       connectionString: env.DATABASE_URL,
       max: 5,
       idleTimeoutMillis: 5_000,
+      // Fail fast (health answers 503) instead of hanging if Neon stalls; a suspended compute
+      // usually wakes in well under a second.
+      connectionTimeoutMillis: 10_000,
     }),
     log:
       env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],

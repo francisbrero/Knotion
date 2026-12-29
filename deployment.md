@@ -79,4 +79,4 @@ After deployment, verify that:
 
 ## Database Backups
 
-Neon keeps point-in-time history (instant restore) for the plan's window; restore by branching from a past timestamp in the Neon console or with `neon branches create --parent production@<timestamp>`.
+Neon keeps point-in-time history (instant restore) for the plan's window; restore by branching from a past timestamp in the Neon console or with `neon branches create --name <restore-name> --parent <ISO timestamp>` (the parent defaults to the `production` branch at that time).

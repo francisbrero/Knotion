@@ -87,7 +87,7 @@ model Link {
     comments    Comment[]
 
     @@index([ownerId])
-    @@index([url])
+    @@index([url], type: Hash) // Hash, not B-tree: B-tree entries cap at ~2.7 KB and URLs can be longer
 }
 
 model Tag {

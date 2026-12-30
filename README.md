@@ -2,7 +2,7 @@
 
 Save articles to read later, highlight passages on the web, and discuss them with people you invite.
 
-[Open Knotion](https://knotion.vercel.app) · [Install the Chrome extension](extension/README.md#install-for-knotionvercelapp) · [See the mobile views](design/Margins-mobile.png)
+[Open Knotion](https://knotion.vercel.app) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
 
 ## Walkthrough
 
@@ -14,6 +14,20 @@ Save articles to read later, highlight passages on the web, and discuss them wit
     <img src="design/Margins-walkthrough.webp" alt="Knotion walkthrough showing the Library, highlighted passages and an Inbox conversation" width="1088">
   </picture>
 </a>
+
+## Chrome extension
+
+Save a page from the Chrome toolbar, or select a passage and click **Highlight**. Add a note and check who can see it before you save.
+
+[Download the extension (ZIP)](https://github.com/francisbrero/Knotion/releases/latest/download/knotion-chrome.zip) · [Installation guide](extension/README.md#install-for-knotionvercelapp)
+
+![The Chrome clipper shows the selected passage, a note field, a collection picker and who can see the highlight.](design/Margins-clipper.png)
+
+## Mobile preview
+
+Open [Knotion](https://knotion.vercel.app) in your phone’s browser. Each Inbox thread opens full screen, with the highlighted passage above the replies.
+
+![Four mobile screens showing the Library, Highlights, the Inbox list and a conversation with a reply field](design/Margins-mobile.png)
 
 ## Features
 

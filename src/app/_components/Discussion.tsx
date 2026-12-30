@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Reply, X } from "lucide-react";
 import { api } from "~/trpc/react";
 import { canComment, isShared } from "~/lib/article";
-export { conversations } from "~/lib/threads";
+import { conversations } from "~/lib/threads";
 import { Share } from "./Share";
+export { conversations };
 import {
   type Article,
   type Note,
@@ -21,6 +22,27 @@ export type Entry = Pick<
 > &
   Partial<Pick<Note, "rangeSelector" | "rangeStart" | "rangeEnd">>;
 export type Conversation = { root: Entry; replies: Entry[] };
+
+export function useDiscussion(linkId: string) {
+  const record = api.links.open.useQuery(
+    { id: linkId },
+    { retry: false, refetchOnWindowFocus: "always" },
+  );
+  const notes = api.comment.getByLinkId.useQuery(
+    { linkId },
+    {
+      retry: false,
+      enabled: !!record.data,
+      refetchOnWindowFocus: "always",
+    },
+  );
+  return { record, notes, groups: conversations(notes.data ?? []) };
+}
+
+export const containsNote =
+  (id?: string | null) =>
+  ({ root, replies }: Conversation) =>
+    root.id === id || replies.some((note) => note.id === id);
 
 export const isPassage = (entry: Entry) =>
   !!entry.quote || !!entry.rangeSelector;
@@ -70,7 +92,7 @@ export function Passage({
     return (
       <>
         {byline}
-        <div className="old-quote">
+        <div className="text-soft my-4 leading-[1.5]">
           This highlight was saved before Knotion kept the selected words.{" "}
           <Original item={link} label="Open the page" />
         </div>
@@ -96,7 +118,7 @@ export function Passage({
       </blockquote>
       {long && (
         <button
-          className="inline-reply passage-toggle"
+          className="inline-reply -mt-2 mb-3 ml-0"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
@@ -127,12 +149,7 @@ export function Discussion({
   const { user, drafts } = useReader();
   const first = groups[0]?.root;
   const anchored = first && (margin || isPassage(first));
-  const selected =
-    target &&
-    groups.find(
-      (group) =>
-        group.root.id === target || group.replies.some((r) => r.id === target),
-    );
+  const selected = target && groups.find(containsNote(target));
   const key =
     link.id +
     ":" +
@@ -177,7 +194,7 @@ export function Discussion({
         utils.comment.getByLinkId.invalidate({ linkId: link.id }),
         utils.comment.highlights.invalidate(),
         utils.links.library.invalidate(),
-        utils.links.getById.invalidate({ id: link.id }),
+        utils.links.open.invalidate({ id: link.id }),
       ]);
       if (margin) setOpen(false);
       else field.current?.closest("form")?.scrollIntoView({ block: "nearest" });
@@ -221,9 +238,14 @@ export function Discussion({
   return (
     <div className="conversation">
       {heading && (
-        <div className="discussion-head">
-          <h2>
-            {heading} {shown.length > 0 && <span>{shown.length}</span>}
+        <div className="discussion-head row justify-between gap-3.5 border-t border-[#cfccbf]">
+          <h2 className="text-[16px] font-[615] tracking-[-0.025em]">
+            {heading}{" "}
+            {shown.length > 0 && (
+              <span className="text-caption text-soft ml-1 font-[460]">
+                {shown.length}
+              </span>
+            )}
           </h2>
           {action}
         </div>
@@ -240,7 +262,7 @@ export function Discussion({
               className={`comment ${original ? "reply" : ""} ${target === n.id ? "target" : ""}`}
             >
               <Avatar person={n.author} size={margin ? 28 : 32} />
-              <div className="comment-copy">
+              <div className="flex-1">
                 <div className="comment-by">
                   <b>{mine ? "You" : (n.author.name ?? "Reader")}</b>
                   <When date={n.createdAt} />
@@ -298,7 +320,9 @@ export function Discussion({
           </button>
         )}
       </div>
-      {!write && <p className="view-only">You have view-only access.</p>}
+      {!write && (
+        <p className="view-only muted mt-[18px]">You have view-only access.</p>
+      )}
       {write && open && (
         <form
           className="composer"
@@ -314,7 +338,7 @@ export function Discussion({
           }}
         >
           {reply && parent && shared && (
-            <div className="replying">
+            <div className="replying row">
               <span>
                 Replying to{" "}
                 {parent.author.id === user.id
@@ -324,6 +348,7 @@ export function Discussion({
               </span>
               <button
                 type="button"
+                className="min-h-6 min-w-[26px]"
                 aria-label="Cancel reply"
                 onClick={closeReply}
               >
@@ -366,7 +391,7 @@ export function Discussion({
               }}
             />
             <button
-              className="send"
+              className="send touch:min-w-[38px] touch:min-h-[42px] size-[31px] shrink-0 rounded-md"
               title={submitLabel}
               disabled={!value.trim() || create.isPending}
               aria-label={submitLabel}

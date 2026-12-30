@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { api } from "~/trpc/react";
 import type { Article } from "./common";
+import { Form, type Field } from "./Form";
 
 export function useRefreshLibrary() {
   const utils = api.useUtils();
@@ -51,20 +52,16 @@ export function LinkForm({
   );
   const [other, setOther] = useState(false);
   const [validation, setValidation] = useState("");
-  const share = folders.data?.some(
-    (c) =>
-      selected.includes(c.id) &&
-      (c.visibility === "SHARED" || c._count.invitations > 0),
-  );
+  const choices = folders.data?.map((c) => ({
+    ...c,
+    access:
+      c.visibility === "SHARED" || c._count.invitations ? "Shared" : "Private",
+  }));
+  const shared =
+    !!link?._count.invitations ||
+    choices?.some((c) => selected.includes(c.id) && c.access === "Shared");
   const multi = other || selected.length > 1;
-  function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (request.isPending) return;
-    const values = new FormData(e.currentTarget);
-    const value = (key: string) => {
-      const field = values.get(key);
-      return typeof field === "string" ? field.trim() : "";
-    };
+  function submit(value: Field) {
     const url = value("url");
     if (
       !URL.canParse(url) ||
@@ -92,7 +89,15 @@ export function LinkForm({
     else add.mutate(data);
   }
   return (
-    <form className="fields" onSubmit={submit}>
+    <Form
+      submit={submit}
+      close={close}
+      error={validation || request.error?.message}
+      disabled={request.isPending || (!folders.data && !!link)}
+      label={
+        request.isPending ? "Saving…" : link ? "Save changes" : "Save link"
+      }
+    >
       <label>
         URL
         <input
@@ -113,12 +118,13 @@ export function LinkForm({
         />
       </label>
       {multi ? (
-        <fieldset className="checks">
+        <fieldset className="checks stack min-w-0 gap-1.5 wrap-anywhere">
           <legend>Collections</legend>
-          {folders.data?.map((c) => (
+          {choices?.map((c) => (
             <label key={c.id}>
               <input
                 type="checkbox"
+                className="accent-accent shrink-0"
                 checked={selected.includes(c.id)}
                 onChange={(e) =>
                   setSelected(
@@ -128,7 +134,7 @@ export function LinkForm({
                   )
                 }
               />
-              {c.name} · {c.visibility === "SHARED" ? "Shared" : "Private"}
+              {c.name} · {c.access}
             </label>
           ))}
         </fieldset>
@@ -146,9 +152,9 @@ export function LinkForm({
               <option value="">
                 {folders.isLoading ? "Loading…" : "No collection"}
               </option>
-              {folders.data?.map((c) => (
+              {choices?.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} · {c.visibility === "SHARED" ? "Shared" : "Private"}
+                  {c.name} · {c.access}
                 </option>
               ))}
             </select>
@@ -183,7 +189,7 @@ export function LinkForm({
           Couldn’t load collections. Retry
         </button>
       )}
-      {(!!share || !!link?._count.invitations) && (
+      {shared && (
         <p className="muted">
           Invited readers can see the link, its highlights and the entire
           discussion.
@@ -211,22 +217,6 @@ export function LinkForm({
           />
         </label>
       </details>
-      {(validation || request.error) && (
-        <p className="error" role="alert">
-          {validation || request.error?.message}
-        </p>
-      )}
-      <div className="actions">
-        <button type="button" onClick={close} className="secondary">
-          Cancel
-        </button>
-        <button
-          disabled={request.isPending || (!folders.data && !!link)}
-          className="primary"
-        >
-          {request.isPending ? "Saving…" : link ? "Save changes" : "Save link"}
-        </button>
-      </div>
-    </form>
+    </Form>
   );
 }

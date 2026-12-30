@@ -8,15 +8,15 @@
   gap: 10px;
 }
 .review-audience {
-  background: var(--active);
+  background: var(--color-active);
   padding: 9px 12px;
   border-radius: 5px;
-  color: var(--mid);
+  color: var(--color-mid);
   gap: 9px;
   cursor: pointer;
 }
 .review-audience input {
-  accent-color: var(--accent);
+  accent-color: var(--color-accent);
   flex-shrink: 0;
 }
 .story .library-meta {
@@ -26,12 +26,12 @@
   flex: 0 1 auto;
 }
 .story .story-people {
-  color: var(--accent);
+  color: var(--color-accent);
   gap: 5px;
   margin-left: 6px;
 }
 .story small {
-  color: var(--soft);
+  color: var(--color-soft);
 }
 .share-button {
   flex-shrink: 0;
@@ -45,14 +45,14 @@
 .back-row .share-article {
   padding: 0 14px;
   color: white;
-  background: var(--button);
+  background: var(--color-button);
   border-radius: 5px;
 }
 .back-row .share-article:hover {
-  background: var(--accent);
+  background: var(--color-accent);
 }
 .article-owner {
-  color: var(--mid);
+  color: var(--color-mid);
   font-size: 13px;
   margin-top: 22px;
 }
@@ -61,7 +61,7 @@
 }
 .passage-by {
   font-size: 12px;
-  color: var(--soft);
+  color: var(--color-soft);
   gap: 7px;
   margin: 19px 0 10px;
 }
@@ -77,20 +77,20 @@
   margin-left: auto;
   font-size: 13px;
   min-height: 32px;
-  color: var(--mid);
+  color: var(--color-mid);
 }
 .share-highlight:hover {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 .papers .passage-by + blockquote {
   margin-top: 10px;
 }
 .passage.focused .passage-by {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 .passage.focused blockquote {
   padding-left: 16px;
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--color-accent);
 }
 .share-preview {
   gap: 13px;
@@ -134,16 +134,16 @@
 }
 .share-preview p {
   margin-top: 4px;
-  color: var(--mid);
-  font: 430 18px/1.3 var(--book);
+  color: var(--color-mid);
+  font: 430 18px/1.3 var(--font-serif);
 }
 .share-explanation {
   font-size: 13.5px;
-  color: var(--mid);
+  color: var(--color-mid);
   margin-bottom: 18px;
 }
 .share-explanation strong {
-  color: var(--ink);
+  color: var(--color-ink);
   font-weight: 590;
 }
 .send-discussion {
@@ -153,7 +153,7 @@
   gap: 10px;
   padding-bottom: 17px;
   margin-bottom: 16px;
-  border-bottom: 1px solid var(--hair);
+  border-bottom: 1px solid var(--color-hair);
 }
 .send-discussion .secondary {
   min-height: 42px;
@@ -164,7 +164,7 @@
 }
 .forwarded {
   margin-bottom: 18px;
-  color: var(--mid);
+  color: var(--color-mid);
   font-size: 13px;
 }
 .mail-article {
@@ -175,21 +175,21 @@
   overflow-wrap: anywhere;
 }
 .mail-article > p {
-  color: var(--mid);
+  color: var(--color-mid);
   font-size: 15px;
 }
 .mail-passage {
   padding-left: 13px;
-  border-left: 3px solid var(--hair);
+  border-left: 3px solid var(--color-hair);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font: 430 21px/1.3 var(--book);
+  font: 430 21px/1.3 var(--font-serif);
 }
 .mail-passage:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--color-accent);
+  border-color: var(--color-accent);
 }
 .invite-form {
   gap: 12px;
@@ -205,19 +205,19 @@
 .invite-form summary {
   width: fit-content;
   font-weight: 510;
-  color: var(--accent);
+  color: var(--color-accent);
 }
 .invite-form summary span {
-  color: var(--soft);
+  color: var(--color-soft);
   font-weight: 420;
 }
 .invite-form .actions p {
   margin-right: auto;
-  color: var(--soft);
+  color: var(--color-soft);
   font-size: 13px;
 }
 .direct-access {
-  border-top: 1px solid var(--hair);
+  border-top: 1px solid var(--color-hair);
   margin-top: 19px;
   padding-top: 17px;
 }
@@ -242,8 +242,8 @@
   margin-top: 1px;
 }
 .direct-access select {
-  color: var(--mid);
-  background-color: var(--shade);
+  color: var(--color-mid);
+  background-color: var(--color-shade);
   font-size: 13px;
   border-radius: 4px;
   padding: 6px;
@@ -251,7 +251,7 @@
 }
 .inherited details {
   margin-top: 8px;
-  color: var(--mid);
+  color: var(--color-mid);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -265,8 +265,8 @@
 .copy-share {
   margin-top: 19px;
   padding-top: 17px;
-  border-top: 1px solid var(--hair);
-  color: var(--soft);
+  border-top: 1px solid var(--color-hair);
+  color: var(--color-soft);
   font-size: 12.5px;
 }
 .copy-share > span {
@@ -286,7 +286,7 @@
   padding: 8px;
   margin-top: 4px;
   border-radius: 4px;
-  border: 1px solid var(--hair);
+  border: 1px solid var(--color-hair);
 }
 .article-invitation {
   padding-top: 8px;
@@ -300,7 +300,7 @@
   margin: 0;
 }
 .article-invitation .invite-message {
-  background: var(--wash);
+  background: var(--color-wash);
   padding: 10px 14px;
   border-radius: 5px;
   white-space: pre-wrap;
@@ -310,7 +310,7 @@
   width: min(420px, 90%);
 }
 .invite-landing h1 {
-  font: 470 36px/1.1 var(--book);
+  font: 470 36px/1.1 var(--font-serif);
   letter-spacing: -0.04em;
   margin-bottom: 18px;
 }

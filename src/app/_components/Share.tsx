@@ -44,7 +44,7 @@ export function Share({
     <>
       <button
         type="button"
-        className={`share-button share-${kind}${compact ? "compact" : ""}`}
+        className={`share-button share-${kind} ${compact ? "compact" : ""}`}
         title={name}
         aria-label={compact ? name + " · " + title(link) : name}
         aria-haspopup="dialog"

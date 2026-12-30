@@ -38,5 +38,5 @@
     "**/*.js",
     ".next/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "extension"]
+  "exclude": ["node_modules", "extension", "playwright-report", "test-results"]
 }

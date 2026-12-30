@@ -42,14 +42,9 @@ PUSHER_CLUSTER=your-pusher-cluster
 
 Once your environment is configured, click "Deploy" to start the deployment process.
 
-## Setting Up GitHub Actions
+## Pull request checks
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` will run tests and verify the build on every PR.
-
-To use it:
-1. Ensure your repository has GitHub Actions enabled
-2. Push to your main branch or create a PR
-3. Check the "Actions" tab in your GitHub repository to see the workflow run
+Run [`pnpm verify:pr`](README.md#end-to-end-tests) locally before pushing. GitHub Actions is disabled. The Vercel GitHub integration builds each PR preview and deploys production from `master`.
 
 ## Database (Neon Postgres)
 

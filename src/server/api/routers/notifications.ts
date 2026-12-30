@@ -1,9 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import type { Session } from "next-auth";
 import { z } from "zod";
-import { TRPCError } from "@trpc/server";
-import { createTRPCRouter, protectedProcedure } from "../trpc";
-import { accessible } from "../reading";
+import {
+  protectedById,
+  createTRPCRouter,
+  fail,
+  idInput,
+  protectedProcedure,
+} from "../trpc";
+import { accessible, pagination } from "../reading";
 import { notifyUser } from "~/server/events";
 
 const noticeSelect = {
@@ -82,70 +87,57 @@ export const notificationsRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const user = ctx.session.user;
-      const notifications = await ctx.db.notification.findMany({
+      const { user } = ctx;
+      const { args, page } = pagination(input, input.limit);
+      const rows = await ctx.db.notification.findMany({
         where: {
           userId: user.id,
           ...(input.onlyUnread && { isRead: false }),
         },
-        take: input.limit + 1,
-        cursor: input.cursor ? { id: input.cursor } : undefined,
+        ...args,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: messageSelect,
       });
-      const nextCursor =
-        notifications.length > input.limit
-          ? notifications.pop()?.id
-          : undefined;
+      const { items: notifications, nextCursor } = page(rows);
       return {
         nextCursor,
         notifications: await withPreviews(ctx.db, user, notifications),
       };
     }),
 
-  get: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const user = ctx.session.user;
-      const notice = await ctx.db.notification.findFirst({
-        where: { id: input.id, userId: user.id },
-        select: messageSelect,
-      });
-      if (!notice)
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Message not found.",
-        });
-      const [message] = await withPreviews(ctx.db, user, [notice]);
-      return message!;
-    }),
+  get: protectedById.query(async ({ ctx, input }) => {
+    const { user } = ctx;
+    const notice = await ctx.db.notification.findFirst({
+      where: { id: input.id, userId: user.id },
+      select: messageSelect,
+    });
+    if (!notice) fail("NOT_FOUND", "Message not found.");
+    const [message] = await withPreviews(ctx.db, user, [notice]);
+    return message!;
+  }),
 
   count: protectedProcedure.query(async ({ ctx }) => ({
     count: await ctx.db.notification.count({
-      where: { userId: ctx.session.user.id, isRead: false },
+      where: { userId: ctx.user.id, isRead: false },
     }),
   })),
 
   markAsRead: protectedProcedure
-    .input(z.object({ id: z.string(), isRead: z.boolean().default(true) }))
+    .input(idInput.extend({ isRead: z.boolean().default(true) }))
     .mutation(async ({ ctx, input }) => {
-      const userId = ctx.session.user.id;
+      const userId = ctx.user.id;
       const [updated] = await ctx.db.notification.updateManyAndReturn({
         where: { id: input.id, userId },
         data: { isRead: input.isRead },
         select: noticeSelect,
       });
-      if (!updated)
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Message not found.",
-        });
+      if (!updated) fail("NOT_FOUND", "Message not found.");
       await notifyUser(userId, "notification-updated");
       return updated;
     }),
 
   markAllAsRead: protectedProcedure.mutation(async ({ ctx }) => {
-    const userId = ctx.session.user.id;
+    const userId = ctx.user.id;
     const changed = await ctx.db.notification.updateManyAndReturn({
       where: { userId, isRead: false },
       data: { isRead: true },
@@ -158,7 +150,7 @@ export const notificationsRouter = createTRPCRouter({
   restoreUnread: protectedProcedure
     .input(z.object({ ids: z.string().array() }))
     .mutation(async ({ ctx, input }) => {
-      const userId = ctx.session.user.id;
+      const userId = ctx.user.id;
       await ctx.db.notification.updateMany({
         where: { id: { in: input.ids }, userId },
         data: { isRead: false },

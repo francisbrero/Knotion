@@ -42,7 +42,10 @@ export function Header() {
   useInboxUpdates(user.id);
   return (
     <header className="bar">
-      <a href="#reading" className="skip">
+      <a
+        href="#reading"
+        className="focus:bg-canvas not-focus:sr-only focus:fixed focus:top-2.5 focus:left-2.5 focus:z-2 focus:p-2"
+      >
         Skip to content
       </a>
       <Brand />
@@ -59,7 +62,10 @@ export function Header() {
           >
             {name}
             {url === "/inbox" && unread > 0 && (
-              <span className="unread-count" aria-label={`${unread} unread`}>
+              <span
+                className="unread-count bg-active text-accent min-w-[18px] rounded-xl px-[5px] text-center text-[11px] leading-[18px] font-[630]"
+                aria-label={`${unread} unread`}
+              >
                 {unread}
               </span>
             )}
@@ -70,14 +76,14 @@ export function Header() {
         <button
           aria-label="Search library"
           title="Search library (⌘ K)"
-          className="icon"
+          className="icon text-ink"
           onClick={() => open("search")}
         >
           <Search size={20} />
         </button>
         <SaveButton />
         <button
-          className="account"
+          className="account rounded-full"
           aria-label="Account and tools"
           title={user.name ?? "Account"}
           onClick={() => open("account")}

@@ -3,6 +3,8 @@ import type { Session } from "next-auth";
 import { z } from "zod";
 type Viewer = Session["user"];
 
+const idAndName = { id: true, name: true } as const;
+
 export function readerEmail(user: Viewer) {
   const email = user.email?.trim().toLowerCase();
   return email?.length ? email : null;
@@ -60,15 +62,14 @@ export function linkSelect(user: Viewer) {
     },
     tags: {
       where: { tag: { ownerId: user.id } },
-      select: { tag: { select: { id: true, name: true } } },
+      select: { tag: { select: idAndName } },
     },
     collections: {
       where: { collection: { OR: [{ ownerId: user.id }, invited(user)] } },
       select: {
         collection: {
           select: {
-            id: true,
-            name: true,
+            ...idAndName,
             visibility: true,
             _count: {
               select: {
@@ -98,7 +99,7 @@ export const commentSelect = {
   parentId: true,
   linkId: true,
   createdAt: true,
-  author: { select: { id: true, name: true, image: true } },
+  author: { select: { ...idAndName, image: true } },
 } satisfies Prisma.CommentSelect;
 
 export const browseInput = z.object({
@@ -109,7 +110,18 @@ export const browseInput = z.object({
   sort: z.enum(["newest", "oldest", "title", "discussion"]).default("newest"),
   cursor: z.string().nullish(),
 });
-export type Browse = z.infer<typeof browseInput>;
+type Browse = z.infer<typeof browseInput>;
+
+// All three feeds fetch one extra row. Its id starts the next (inclusive) page.
+export function pagination({ cursor }: Pick<Browse, "cursor">, limit: number) {
+  return {
+    args: { take: limit + 1, cursor: cursor ? { id: cursor } : undefined },
+    page: <T extends { id: string }>(rows: T[]) => ({
+      items: rows.slice(0, limit),
+      nextCursor: rows[limit]?.id,
+    }),
+  };
+}
 
 export function linkFilter(
   input: Browse,
@@ -118,6 +130,10 @@ export function linkFilter(
 ): Prisma.LinkWhereInput {
   // Sharing and joining a collection do not opt the invitee into the owner's archive.
   const own = { ownerId: user.id };
+  const visible = { OR: [own, invited(user)] };
+  const inCollection = (collection: Prisma.CollectionWhereInput) => ({
+    collections: { some: { collection } },
+  });
   const where: Prisma.LinkWhereInput[] = [
     highlights || input.scope === "shared" || input.scope === "all"
       ? accessible(user)
@@ -126,23 +142,13 @@ export function linkFilter(
   if (input.scope === "shared") {
     where.push({
       OR: [
-        // A guest has already passed accessible() above, regardless of how
-        // they joined. Owners also see their pending shares here.
+        // Guests already passed accessible. Owners also see pending shares.
         { ownerId: { not: user.id } },
         { invitations: { some: {} } },
-        {
-          collections: {
-            some: {
-              collection: {
-                ...own,
-                OR: [
-                  { visibility: "SHARED" },
-                  { invitations: { some: { acceptedAt: { not: null } } } },
-                ],
-              },
-            },
-          },
-        },
+        inCollection({
+          ...own,
+          OR: [{ visibility: "SHARED" }, { invitations: { some: {} } }],
+        }),
       ],
     });
   } else if (!highlights && input.scope !== "all") {
@@ -153,15 +159,8 @@ export function linkFilter(
   if (input.tag)
     where.push({ tags: { some: { tag: { id: input.tag, ...own } } } });
   if (input.collection)
-    where.push({
-      collections: {
-        some: {
-          collection: { id: input.collection, OR: [own, invited(user)] },
-        },
-      },
-    });
-  for (const term of input.search?.split(/\s+/).filter(Boolean).slice(0, 12) ??
-    []) {
+    where.push(inCollection({ ...visible, id: input.collection }));
+  for (const term of input.search?.match(/\S+/g)?.slice(0, 12) ?? []) {
     const match = {
       contains: term.replace(/[\\%_]/g, "\\$&"),
       mode: "insensitive" as const,
@@ -173,11 +172,7 @@ export function linkFilter(
         { url: match },
         { author: match },
         { tags: { some: { tag: { name: match, ...own } } } },
-        {
-          collections: {
-            some: { collection: { name: match, OR: [own, invited(user)] } },
-          },
-        },
+        inCollection({ ...visible, name: match }),
         { comments: { some: { OR: [{ text: match }, { quote: match }] } } },
       ],
     });

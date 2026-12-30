@@ -1,4 +1,5 @@
 "use client";
+import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -19,8 +20,20 @@ type Source = Pick<Article, "url" | "title">;
 
 export const home = "/dashboard";
 export const highlights = "/dashboard/highlights";
+export function withQuery(
+  path: string,
+  updates: Record<string, string | null | undefined>,
+  current = "",
+) {
+  const query = new URLSearchParams(current);
+  for (const [name, value] of Object.entries(updates)) {
+    if (value) query.set(name, value);
+    else query.delete(name);
+  }
+  return query.size ? `${path}?${query}` : path;
+}
 export const articlePath = (id: string, back: string, focus?: string) =>
-  `/dashboard/${encodeURIComponent(id)}?${new URLSearchParams({ back, ...(focus && { focus }) })}`;
+  withQuery(`/dashboard/${encodeURIComponent(id)}`, { back, focus });
 
 export function host(item: Source) {
   try {
@@ -38,6 +51,7 @@ export function Brand() {
   return (
     <Link className="brand" href={home} aria-label="Knotion home">
       <svg
+        className="compact:h-[25px] compact:w-[23px] mt-[-5px] text-[#bd452c]"
         viewBox="0 0 32 32"
         aria-hidden="true"
         fill="currentColor"
@@ -136,7 +150,7 @@ export function Avatar({
   return (
     <span
       aria-hidden="true"
-      className="portrait"
+      className="portrait rounded-full bg-[#ece4d3] font-[640] text-[#574c39]"
       style={{ width: size, height: size, fontSize: size * 0.38 }}
     >
       <Picture src={person.image} size={size}>
@@ -145,31 +159,26 @@ export function Avatar({
     </span>
   );
 }
+function relativeTime(date: Date) {
+  const minutes = (Date.now() - date.getTime()) / 60_000;
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${Math.floor(minutes)}m ago`;
+  const hours = minutes / 60;
+  if (hours < 24) return `${Math.floor(hours)}h ago`;
+  const days = hours / 24;
+  if (days < 7) return `${Math.floor(days)}d ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks <= 8) return `${weeks}w ago`;
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 export function When({ date }: { date: Date }) {
-  const elapsed = Math.max(0, Date.now() - date.getTime());
-  const unit =
-    elapsed < 3600000
-      ? "m"
-      : elapsed < 86400000
-        ? "h"
-        : elapsed < 604800000
-          ? "d"
-          : "w";
-  const n = Math.floor(
-    elapsed / { m: 60000, h: 3600000, d: 86400000, w: 604800000 }[unit],
-  );
-  const exact = date.toLocaleString();
   return (
-    <time dateTime={date.toISOString()} title={exact}>
-      {n < 1
-        ? "Just now"
-        : unit === "w" && n > 8
-          ? date.toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })
-          : `${n}${unit} ago`}
+    <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+      {relativeTime(date)}
     </time>
   );
 }
@@ -211,11 +220,11 @@ export function Modal({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="veil" />
+        <Dialog.Overlay className="fixed inset-0 z-10 bg-[#18161152] backdrop-blur-[3px]" />
         <Dialog.Content className="sheet" aria-describedby={undefined}>
-          <div className="sheet-head">
+          <div className="sheet-head row mb-[18px] justify-between gap-2.5">
             <Dialog.Title>{name}</Dialog.Title>
-            <Dialog.Close aria-label="Close" className="icon">
+            <Dialog.Close aria-label="Close" className="icon -mr-1.5">
               <X size={19} />
             </Dialog.Close>
           </div>
@@ -245,6 +254,26 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
     <p className="loading" role="status">
       {label}
     </p>
+  );
+}
+export function LoadMore({
+  feed,
+  label = "Load more",
+}: {
+  feed: UseInfiniteQueryResult<unknown, unknown>;
+  label?: string;
+}) {
+  if (!feed.hasNextPage) return null;
+  return (
+    <div className="more">
+      <button
+        className="secondary"
+        disabled={feed.isFetchingNextPage}
+        onClick={() => void feed.fetchNextPage()}
+      >
+        {feed.isFetchingNextPage ? "Loading…" : label}
+      </button>
+    </div>
   );
 }
 export function Failure({

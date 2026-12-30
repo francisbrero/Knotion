@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       # Placeholders so src/env.js validates and modules that read env at import time load.
       # The E2E runner replaces these with its own local test configuration.

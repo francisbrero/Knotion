@@ -1,0 +1,26 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#f0f3df" stroke-width="2.2" transform="rotate(-34 200 200)">
+    <rect x="51" y="40" width="154" height="160" rx="20"/>
+    <rect x="58" y="47.3" width="154" height="160" rx="20"/>
+    <rect x="65" y="54.6" width="154" height="160" rx="20"/>
+    <rect x="72" y="61.9" width="154" height="160" rx="20"/>
+    <rect x="79" y="69.2" width="154" height="160" rx="20"/>
+    <rect x="86" y="76.5" width="154" height="160" rx="20"/>
+    <rect x="93" y="83.8" width="154" height="160" rx="20"/>
+    <rect x="100" y="91.1" width="154" height="160" rx="20"/>
+    <rect x="107" y="98.4" width="154" height="160" rx="20"/>
+    <rect x="114" y="105.7" width="154" height="160" rx="20"/>
+    <rect x="121" y="113" width="154" height="160" rx="20"/>
+    <rect x="128" y="120.3" width="154" height="160" rx="20"/>
+    <rect x="135" y="127.6" width="154" height="160" rx="20"/>
+    <rect x="142" y="134.9" width="154" height="160" rx="20"/>
+    <rect x="149" y="142.2" width="154" height="160" rx="20"/>
+    <rect x="156" y="149.5" width="154" height="160" rx="20"/>
+    <rect x="163" y="156.8" width="154" height="160" rx="20"/>
+    <rect x="170" y="164.1" width="154" height="160" rx="20"/>
+    <rect x="177" y="171.4" width="154" height="160" rx="20"/>
+    <rect x="184" y="178.7" width="154" height="160" rx="20"/>
+    <rect x="191" y="186" width="154" height="160" rx="20"/>
+    <rect x="198" y="193.3" width="154" height="160" rx="20"/>
+  </g>
+</svg>

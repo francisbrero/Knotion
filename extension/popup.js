@@ -1,119 +1,82 @@
-// Constants
-const API_BASE_URL = 'http://localhost:3000'; // Change to your production URL in production
-const AUTH_SESSION_URL = `${API_BASE_URL}/api/auth/session`;
-const SAVE_URL = `${API_BASE_URL}/api/trpc/links.save`;
+import { article, library, fillChoices, request } from "./src/client";
 
-// DOM Elements
-const saveBtn = document.getElementById('save-btn');
-const loginBtn = document.getElementById('login-btn');
-const loginContainer = document.getElementById('login-container');
-const saveContainer = document.getElementById('save-container');
-const statusEl = document.getElementById('status');
+const $ = (id) => document.querySelector(id);
+const status = $("#status");
+const form = $("form");
+const action = $("#open");
+const save = $("button");
 
-// Show status message
-function showStatus(message, isError = false) {
-  statusEl.textContent = message;
-  statusEl.className = isError ? 'status error' : 'status success';
-  statusEl.style.display = 'block';
-  
-  // Hide after 3 seconds
-  setTimeout(() => {
-    statusEl.style.display = 'none';
-  }, 3000);
-}
-
-// Check if user is logged in
-async function checkAuthStatus() {
-  try {
-    const response = await fetch(AUTH_SESSION_URL, {
-      method: 'GET',
-      credentials: 'include',
-    });
-    
-    if (response.ok) {
-      const data = await response.json();
-      if (data && data.user) {
-        // Store the token in chrome.storage.local for content script to use
-        if (data.token) {
-          chrome.storage.local.set({ knotion_auth_token: data.token });
-        }
-        
-        // User is logged in
-        loginContainer.style.display = 'none';
-        saveContainer.style.display = 'block';
-        return { isAuthenticated: true, token: data.token };
-      }
-    }
-    
-    // User is not logged in
-    loginContainer.style.display = 'block';
-    saveContainer.style.display = 'none';
-    return { isAuthenticated: false };
-  } catch (error) {
-    console.error('Error checking auth status:', error);
-    showStatus('Could not connect to KNotion', true);
-    return { isAuthenticated: false };
+$("#library").href = library;
+function show(text, label, url) {
+  status.hidden = false;
+  status.className = "";
+  status.textContent = text;
+  form.hidden = true;
+  if (url) {
+    action.href = url;
+    action.hidden = false;
+    action.textContent = label;
   }
 }
-
-// Save current tab URL
-async function saveCurrentTab(token) {
-  // Get current tab URL
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const currentTab = tabs[0];
-  
-  if (!currentTab || !currentTab.url) {
-    showStatus('No active tab found', true);
+function success(item, saved) {
+  show(
+    item.archived
+      ? "In your archive"
+      : saved
+        ? "Saved to Library"
+        : "Already in your library",
+    "View in Knotion ↗",
+    article(item),
+  );
+}
+function ready(result) {
+  if (result.login)
+    show(
+      "Sign in to save pages and highlights.",
+      "Sign in to Knotion ↗",
+      library,
+    );
+  else if (result.error) {
+    status.hidden = false;
+    status.className = "error";
+    status.textContent = result.error;
+  } else return true;
+  return false;
+}
+async function init() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.url || !/^https?:\/\//.test(tab.url)) {
+    show("Open a web page to save it.");
     return;
   }
-  
-  try {
-    // Prepare the payload for tRPC
-    const payload = {
-      json: {
-        url: currentTab.url,
-      }
-    };
-    
-    // Send request to save the link
-    const response = await fetch(`${SAVE_URL}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify(payload)
-    });
-    
-    if (response.ok) {
-      showStatus('Page saved successfully! ✓');
-    } else {
-      const data = await response.json();
-      showStatus(`Error: ${data.message || 'Failed to save link'}`, true);
-    }
-  } catch (error) {
-    console.error('Error saving link:', error);
-    showStatus('Failed to save link', true);
+  const url = tab.url;
+  const title = tab.title;
+  $("#title").textContent = title || url;
+  $("#host").textContent = new URL(url).hostname;
+  const result = await request({ type: "prepare", url });
+  if (!ready(result)) return;
+  if (result.data.id) {
+    success(result.data, false);
+    return;
   }
+  status.hidden = true;
+  const select = $("select");
+  fillChoices(select, result.data.choices, $("#audience"));
+  form.hidden = false;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (save.disabled) return;
+    save.disabled = select.disabled = true;
+    save.textContent = "Saving…";
+    const result = await request({
+      type: "save",
+      url,
+      title,
+      collectionId: select.value || null,
+    });
+    if (ready(result)) success(result.data, true);
+    save.disabled = select.disabled = false;
+    save.textContent = "Save link";
+  };
 }
-
-// Open login page
-function openLoginPage() {
-  chrome.tabs.create({ url: `${API_BASE_URL}/api/auth/signin` });
-}
-
-// Event listeners
-document.addEventListener('DOMContentLoaded', async () => {
-  const { isAuthenticated, token } = await checkAuthStatus();
-  
-  saveBtn.addEventListener('click', async () => {
-    const { isAuthenticated, token } = await checkAuthStatus();
-    if (isAuthenticated) {
-      saveCurrentTab(token);
-    } else {
-      showStatus('Please log in to KNotion first', true);
-    }
-  });
-  
-  loginBtn.addEventListener('click', openLoginPage);
-}); 
+void init();

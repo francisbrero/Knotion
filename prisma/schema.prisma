@@ -76,6 +76,9 @@ model Link {
     url         String
     title       String?
     description String?
+    author      String?
+    imageUrl    String?
+    archivedAt  DateTime?
     createdAt   DateTime  @default(now())
     updatedAt   DateTime  @updatedAt
     
@@ -157,6 +160,7 @@ model Comment {
     rangeStart    Int?
     rangeEnd      Int?
     rangeSelector String?   // Serialized DOM selection path
+    quote         String?   // Exact selected text. Older anchors only have a DOM range.
     createdAt     DateTime  @default(now())
     updatedAt     DateTime  @updatedAt
     
@@ -204,4 +208,4 @@ model Notification {
 
     @@index([userId])
     @@index([isRead])
-} 
+}

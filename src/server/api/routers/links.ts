@@ -1,438 +1,266 @@
-import { z } from "zod";
-import metascraper from "metascraper";
-import metascraperTitle from "metascraper-title";
-import metascraperDescription from "metascraper-description";
+import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import { createTRPCRouter, protectedProcedure } from "../trpc";
+import { accessible, browseInput, linkFilter, linkSelect } from "../reading";
+import { metadataFor } from "~/server/metadata";
 
-import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
-import { getServerAuthSession } from "~/server/auth";
+const webUrl = z
+  .string()
+  .trim()
+  .url()
+  .refine((value) => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    );
+  }, "Use a web link without login credentials.");
+const fields = z.object({
+  url: webUrl,
+  title: z.string().trim().optional(),
+  description: z.string().trim().optional(),
+  tags: z.string().trim().max(120).array().optional(),
+  collectionIds: z.string().array().optional(),
+  // Also accept the single collection sent by earlier clippers.
+  collectionId: z.string().nullable().optional(),
+});
+type Changes = z.infer<typeof fields>;
 
-// Set up metascraper with the desired plugins
-const scraper = metascraper([
-  metascraperTitle(),
-  metascraperDescription(),
-]);
+// Browsers add a slash on a site's root even if the pasted address had none.
+// Paths, query strings and fragments remain distinct.
+function samePage(value: string) {
+  const url = new URL(value);
+  const forms = new Set([value, url.href]);
+  if (url.href === url.origin + "/") forms.add(url.origin);
+  return { in: [...forms] };
+}
 
-export const linksRouter = createTRPCRouter({
-  // Get a link by URL for the current user
-  getByUrl: publicProcedure
-    .input(z.object({ url: z.string().url() }))
-    .query(async ({ ctx, input }) => {
-      const session = await getServerAuthSession();
-      
-      if (!session?.user) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "You must be logged in to view links",
-        });
-      }
-
-      const link = await ctx.db.link.findFirst({
-        where: { 
-          url: input.url,
-          ownerId: session.user.id 
-        },
-        include: {
-          tags: {
-            include: {
-              tag: true,
-            },
-          },
-        },
-      });
-
-      if (!link) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Link not found",
-        });
-      }
-
-      return link;
-    }),
-
-  // Save a link from the Chrome extension
-  save: publicProcedure
-    .input(
-      z.object({
-        url: z.string().url(),
-        tags: z.array(z.string()).optional(),
-        collectionId: z.string().nullable().optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const session = await getServerAuthSession();
-      
-      if (!session?.user) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "You must be logged in to save a link",
-        });
-      }
-
-      // Check if the link already exists for this user
-      const existingLink = await ctx.db.link.findFirst({
-        where: {
-          url: input.url,
-          ownerId: session.user.id,
-        },
-      });
-
-      // If it exists, just return it
-      if (existingLink) {
-        return existingLink;
-      }
-
-      // Try to fetch metadata
-      let title: string | undefined;
-      let description: string | undefined;
-
-      try {
-        const html = await fetch(input.url).then(res => res.text());
-        const metadata = await scraper({ html, url: input.url });
-        
-        title = metadata.title;
-        description = metadata.description;
-      } catch (error: unknown) {
-        console.error("Error fetching metadata:", error instanceof Error ? error.message : String(error));
-        // Continue without metadata if fetching fails
-      }
-
-      // Create the link
-      const link = await ctx.db.link.create({
-        data: {
-          url: input.url,
-          title: title ?? "Untitled",
-          description: description ?? "",
-          ownerId: session.user.id,
-        },
-      });
-
-      // Create tags if provided
-      if (input.tags && input.tags.length > 0) {
-        for (const tagName of input.tags) {
-          // First find or create the tag
-          let tag = await ctx.db.tag.findFirst({
-            where: {
-              name: tagName,
-              ownerId: session.user.id,
-            },
-          });
-
-          tag ??= await ctx.db.tag.create({
-            data: {
-              name: tagName,
-              ownerId: session.user.id,
-            },
-          });
-
-          // Then create the link-tag association
-          await ctx.db.linkTag.create({
-            data: {
-              linkId: link.id,
-              tagId: tag.id,
-            },
-          });
-        }
-      }
-
-      // Add to collection if specified
-      if (input.collectionId) {
-        // First check if the collection exists and belongs to the user
-        const collection = await ctx.db.collection.findUnique({
-          where: { id: input.collectionId },
-        });
-
-        if (collection && collection.ownerId === session.user.id) {
-          await ctx.db.linkCollection.create({
-            data: {
-              linkId: link.id,
-              collectionId: input.collectionId,
-            },
-          });
-        }
-      }
-
-      return link;
-    }),
-
-  // Get all links for the current user
-  getAll: publicProcedure.query(async ({ ctx }) => {
-    const session = await getServerAuthSession();
-    
-    if (!session?.user) {
+async function organize(
+  tx: Prisma.TransactionClient,
+  linkId: string,
+  ownerId: string,
+  input: Partial<Changes>,
+) {
+  const ids =
+    input.collectionIds ??
+    (input.collectionId === undefined
+      ? undefined
+      : input.collectionId
+        ? [input.collectionId]
+        : []);
+  if (ids) {
+    const collectionIds = [...new Set(ids)];
+    const count = await tx.collection.count({
+      where: { ownerId, id: { in: collectionIds } },
+    });
+    if (count !== collectionIds.length)
       throw new TRPCError({
-        code: "UNAUTHORIZED",
-        message: "You must be logged in to view links",
+        code: "NOT_FOUND",
+        message: "A collection is no longer available.",
       });
-    }
-
-    return ctx.db.link.findMany({
-      where: { ownerId: session.user.id },
-      orderBy: { createdAt: "desc" },
-      include: {
-        tags: {
-          include: {
-            tag: true,
-          },
-        },
+    await tx.linkCollection.deleteMany({
+      where: {
+        linkId,
+        link: { ownerId },
+        collectionId: { notIn: collectionIds },
       },
     });
-  }),
+    if (count)
+      await tx.linkCollection.createMany({
+        data: collectionIds.map((collectionId) => ({ linkId, collectionId })),
+        skipDuplicates: true,
+      });
+  }
+  if (input.tags) {
+    const names = [...new Set(input.tags.filter(Boolean))];
+    await tx.linkTag.deleteMany({
+      where: { linkId, link: { ownerId }, tag: { name: { notIn: names } } },
+    });
+    if (names.length) {
+      await tx.tag.createMany({
+        data: names.map((name) => ({ name, ownerId })),
+        skipDuplicates: true,
+      });
+      const tags = await tx.tag.findMany({
+        where: { ownerId, name: { in: names } },
+        select: { id: true },
+      });
+      await tx.linkTag.createMany({
+        data: tags.map((tag) => ({ linkId, tagId: tag.id })),
+        skipDuplicates: true,
+      });
+    }
+  }
+}
 
-  // Get a single link by ID
-  getById: publicProcedure
+const addLink = (reuse: boolean) =>
+  protectedProcedure.input(fields).mutation(async ({ ctx, input }) => {
+    const ownerId = ctx.session.user.id;
+    const existing = await ctx.db.link.findFirst({
+      where: { ownerId, url: samePage(input.url) },
+    });
+    if (existing) {
+      if (reuse) return existing;
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: existing.archivedAt
+          ? "This link is in your archive. Restore it from Library."
+          : "You’ve already saved this link.",
+      });
+    }
+    const meta = await metadataFor(input.url);
+    return ctx.db.$transaction(async (tx) => {
+      const link = await tx.link.create({
+        data: {
+          url: input.url,
+          ownerId,
+          ...meta,
+          title: input.title?.length
+            ? input.title
+            : (meta.title ?? new URL(input.url).hostname),
+          description: input.description?.length
+            ? input.description
+            : meta.description,
+        },
+      });
+      await organize(tx, link.id, ownerId, input);
+      return link;
+    });
+  });
+
+export const linksRouter = createTRPCRouter({
+  getByUrl: protectedProcedure
+    .input(z.object({ url: webUrl, optional: z.boolean().optional() }))
+    .query(async ({ ctx, input }) => {
+      const link = await ctx.db.link.findFirst({
+        where: { url: samePage(input.url), ownerId: ctx.session.user.id },
+        select: linkSelect(ctx.session.user),
+      });
+      if (!link && !input.optional)
+        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found" });
+      return link;
+    }),
+  save: addLink(true),
+  create: addLink(false),
+  getAll: protectedProcedure.query(({ ctx }) =>
+    ctx.db.link.findMany({
+      where: { ownerId: ctx.session.user.id },
+      orderBy: { createdAt: "desc" },
+      include: { tags: { include: { tag: true } } },
+    }),
+  ),
+  library: protectedProcedure
+    .input(browseInput)
+    .query(async ({ ctx, input }) => {
+      const user = ctx.session.user;
+      const where = linkFilter(input, user);
+      const sort: Prisma.LinkOrderByWithRelationInput =
+        input.sort === "title"
+          ? { title: "asc" }
+          : input.sort === "discussion"
+            ? { comments: { _count: "desc" } }
+            : { createdAt: input.sort === "oldest" ? "asc" : "desc" };
+      const [items, total] = await Promise.all([
+        ctx.db.link.findMany({
+          where,
+          select: linkSelect(user),
+          orderBy: [sort, { id: "asc" }],
+          take: 31,
+          cursor: input.cursor ? { id: input.cursor } : undefined,
+        }),
+        ctx.db.link.count({ where }),
+      ]);
+      return {
+        nextCursor: items.length > 30 ? items.pop()?.id : undefined,
+        items,
+        total,
+      };
+    }),
+  getById: protectedProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
-      const session = await getServerAuthSession();
-      
-      if (!session?.user) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "You must be logged in to view this link",
-        });
-      }
-
-      const link = await ctx.db.link.findUnique({
-        where: { id: input.id },
-        include: {
-          tags: {
-            include: {
-              tag: true,
-            },
-          },
-          collections: {
-            include: {
-              collection: true,
-            },
-          },
-        },
+      const user = ctx.session.user;
+      const link = await ctx.db.link.findFirst({
+        where: { id: input.id, ...accessible(user) },
+        select: linkSelect(user),
       });
-
-      if (!link) {
+      if (!link)
         throw new TRPCError({
           code: "NOT_FOUND",
-          message: "Link not found",
+          message: "This link is unavailable or hasn’t been shared with you.",
         });
-      }
-
-      if (link.ownerId !== session.user.id) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "You don't have permission to view this link",
-        });
-      }
-
       return link;
     }),
-
-  // Create a new link
-  create: publicProcedure
-    .input(
-      z.object({
-        url: z.string().url(),
-        title: z.string().optional(),
-        description: z.string().optional(),
-        tags: z.array(z.string()).optional(),
-      }),
-    )
+  update: protectedProcedure
+    .input(fields.partial().extend({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const session = await getServerAuthSession();
-      
-      if (!session?.user) {
+      const ownerId = ctx.session.user.id;
+      const where = { id: input.id, ownerId };
+      const old = await ctx.db.link.findUnique({
+        where,
+        select: { url: true },
+      });
+      if (!old)
+        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found" });
+      const moved = !!input.url && input.url !== old.url;
+      if (
+        moved &&
+        input.url &&
+        (await ctx.db.link.findFirst({
+          where: { ownerId, url: samePage(input.url), id: { not: input.id } },
+          select: { id: true },
+        }))
+      ) {
         throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "You must be logged in to create a link",
+          code: "CONFLICT",
+          message: "You’ve already saved that link.",
         });
       }
-
-      // If title and description are not provided, try to fetch metadata
-      let title = input.title;
-      let description = input.description;
-
-      if (!title || !description) {
-        try {
-          const html = await fetch(input.url).then(res => res.text());
-          const metadata = await scraper({ html, url: input.url });
-          
-          if (!title && metadata.title) {
-            title = metadata.title;
-          }
-          
-          if (!description && metadata.description) {
-            description = metadata.description;
-          }
-        } catch (error) {
-          console.error("Error fetching metadata:", error);
-          // Continue without metadata if fetching fails
-        }
-      }
-
-      // Create the link
-      const link = await ctx.db.link.create({
-        data: {
-          url: input.url,
-          title,
-          description,
-          ownerId: session.user.id,
-        },
+      const meta =
+        moved && input.url ? await metadataFor(input.url) : undefined;
+      return ctx.db.$transaction(async (tx) => {
+        const link = await tx.link.update({
+          where,
+          data: {
+            url: input.url,
+            title:
+              input.title === undefined
+                ? undefined
+                : input.title || (meta?.title ?? null),
+            description: input.description,
+            ...(moved && {
+              author: meta?.author ?? null,
+              imageUrl: meta?.imageUrl ?? null,
+            }),
+          },
+        });
+        await organize(tx, link.id, ownerId, input);
+        return link;
       });
-
-      // Create tags if provided
-      if (input.tags && input.tags.length > 0) {
-        for (const tagName of input.tags) {
-          // First find or create the tag
-          let tag = await ctx.db.tag.findFirst({
-            where: {
-              name: tagName,
-              ownerId: session.user.id,
-            },
-          });
-
-          tag ??= await ctx.db.tag.create({
-            data: {
-              name: tagName,
-              ownerId: session.user.id,
-            },
-          });
-
-          // Then create the link-tag association
-          await ctx.db.linkTag.create({
-            data: {
-              linkId: link.id,
-              tagId: tag.id,
-            },
-          });
-        }
-      }
-
-      return link;
     }),
-
-  // Update a link
-  update: publicProcedure
-    .input(
-      z.object({
-        id: z.string(),
-        url: z.string().url().optional(),
-        title: z.string().optional(),
-        description: z.string().optional(),
-        tags: z.array(z.string()).optional(),
-      }),
-    )
+  archive: protectedProcedure
+    .input(z.object({ id: z.string(), archived: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
-      const session = await getServerAuthSession();
-      
-      if (!session?.user) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "You must be logged in to update a link",
-        });
-      }
-
-      // Check if the link exists and belongs to the user
-      const existingLink = await ctx.db.link.findUnique({
-        where: { id: input.id },
+      const [updated] = await ctx.db.link.updateManyAndReturn({
+        where: { id: input.id, ownerId: ctx.session.user.id },
+        data: { archivedAt: input.archived ? new Date() : null },
+        select: { id: true, archivedAt: true },
       });
-
-      if (!existingLink) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Link not found",
-        });
-      }
-
-      if (existingLink.ownerId !== session.user.id) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "You don't have permission to update this link",
-        });
-      }
-
-      // Update the link
-      const link = await ctx.db.link.update({
-        where: { id: input.id },
-        data: {
-          url: input.url,
-          title: input.title,
-          description: input.description,
-        },
-      });
-
-      // Update tags if provided
-      if (input.tags) {
-        // First, remove all existing tags
-        await ctx.db.linkTag.deleteMany({
-          where: { linkId: input.id },
-        });
-
-        // Then add the new tags
-        for (const tagName of input.tags) {
-          // First find or create the tag
-          let tag = await ctx.db.tag.findFirst({
-            where: {
-              name: tagName,
-              ownerId: session.user.id,
-            },
-          });
-
-          tag ??= await ctx.db.tag.create({
-            data: {
-              name: tagName,
-              ownerId: session.user.id,
-            },
-          });
-
-          // Then create the link-tag association
-          await ctx.db.linkTag.create({
-            data: {
-              linkId: link.id,
-              tagId: tag.id,
-            },
-          });
-        }
-      }
-
-      return link;
+      if (!updated)
+        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found." });
+      return updated;
     }),
-
-  // Delete a link
-  delete: publicProcedure
+  delete: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const session = await getServerAuthSession();
-      
-      if (!session?.user) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "You must be logged in to delete a link",
-        });
-      }
-
-      // Check if the link exists and belongs to the user
-      const existingLink = await ctx.db.link.findUnique({
-        where: { id: input.id },
+      const result = await ctx.db.link.deleteMany({
+        where: { id: input.id, ownerId: ctx.session.user.id },
       });
-
-      if (!existingLink) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Link not found",
-        });
-      }
-
-      if (existingLink.ownerId !== session.user.id) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "You don't have permission to delete this link",
-        });
-      }
-
-      // Delete the link (cascades to linkTags)
-      await ctx.db.link.delete({
-        where: { id: input.id },
-      });
-
+      if (!result.count)
+        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found." });
       return { success: true };
     }),
-}); 
+});

@@ -1,8 +1,31 @@
 "use client";
-
-import { SessionProvider } from "next-auth/react";
+import type { Session } from "next-auth";
+import { SessionProvider, useSession } from "next-auth/react";
 import type { ReactNode } from "react";
+import { TRPCReactProvider } from "~/trpc/react";
+import { SignIn } from "./SignInButton";
+import { Workspace } from "../Workspace";
 
-export function NextAuthProvider({ children }: { children: ReactNode }) {
-  return <SessionProvider>{children}</SessionProvider>;
-} 
+function SessionGate({ children }: { children: ReactNode }) {
+  const { data } = useSession();
+  if (!data?.user.id) return <SignIn />;
+  return (
+    <TRPCReactProvider key={data.user.id}>
+      <Workspace user={data.user}>{children}</Workspace>
+    </TRPCReactProvider>
+  );
+}
+
+export function NextAuthProvider({
+  session,
+  children,
+}: {
+  session: Session | null;
+  children: ReactNode;
+}) {
+  return (
+    <SessionProvider session={session}>
+      <SessionGate>{children}</SessionGate>
+    </SessionProvider>
+  );
+}

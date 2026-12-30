@@ -11,7 +11,6 @@ import superjson from "superjson";
 import { ZodError } from "zod";
 
 import { db } from "~/server/db";
-import { getServerAuthSession } from "~/server/auth";
 
 /**
  * 1. CONTEXT
@@ -26,8 +25,9 @@ import { getServerAuthSession } from "~/server/auth";
  * @see https://trpc.io/docs/server/context
  */
 export const createTRPCContext = async (opts: { headers: Headers }) => {
+  const { getServerAuthSession } = await import("~/server/auth");
   const session = await getServerAuthSession();
-  
+
   return {
     db,
     session,
@@ -47,6 +47,13 @@ const t = initTRPC.context<typeof createTRPCContext>().create({
   errorFormatter({ shape, error }) {
     return {
       ...shape,
+      message:
+        error.code === "INTERNAL_SERVER_ERROR"
+          ? "Something went wrong. Please try again."
+          : error.cause instanceof ZodError
+            ? (error.cause.issues[0]?.message ??
+              "Check the form and try again.")
+            : shape.message,
       data: {
         ...shape.data,
         zodError:
@@ -86,7 +93,7 @@ export const createTRPCRouter = t.router;
 const timingMiddleware = t.middleware(async ({ next, path }) => {
   const start = Date.now();
 
-  if (t._config.isDev) {
+  if (t._config.isDev && process.env.NODE_ENV !== "test") {
     // artificial delay in dev
     const waitMs = Math.floor(Math.random() * 400) + 100;
     await new Promise((resolve) => setTimeout(resolve, waitMs));
@@ -118,8 +125,11 @@ export const publicProcedure = t.procedure.use(timingMiddleware);
 export const protectedProcedure = t.procedure
   .use(timingMiddleware)
   .use(({ ctx, next }) => {
-    if (!ctx.session || !ctx.session.user) {
-      throw new TRPCError({ code: "UNAUTHORIZED", message: "You must be logged in" });
+    if (!ctx.session?.user?.id) {
+      throw new TRPCError({
+        code: "UNAUTHORIZED",
+        message: "You must be logged in",
+      });
     }
     return next({
       ctx: {

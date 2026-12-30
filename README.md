@@ -56,7 +56,15 @@ pnpm dev
 pnpm extension:build
 ```
 
-Run `pnpm check` and `pnpm build` for the web app. With a migrated, disposable local PostgreSQL database, run `NODE_ENV=test pnpm exec tsx --test tests/reading.test.ts` to exercise invitations, privacy, reply routing, archive and Inbox. The test stubs Pusher and skips non-loopback databases.
+### End-to-end tests
+
+Run `pnpm install --frozen-lockfile` with Node 20 and pnpm 9. Install PostgreSQL server tools so `pg_config --bindir` points to a directory containing `initdb` and `pg_ctl`. On Ubuntu, install `postgresql` and `libpq-dev` and run `pnpm exec playwright install-deps` once. Run tests as a non-root user. No running database, `.env`, or provider credentials are needed.
+
+- `pnpm verify:pr` runs lint, type checking and the full suite before a push or PR.
+- `pnpm test:e2e` installs missing browsers, starts and migrates a temporary PostgreSQL database, runs the API integration test and builds a production copy of the app. It runs the web flows in Chromium, Firefox and WebKit and loads the unpacked extension in Chromium.
+- `pnpm test:e2e --project=chromium sharing.spec.ts` focuses on invitations, permissions, live replies and mobile Inbox behavior. After a failure, read `test-results/*/error-context.md` or run `pnpm exec playwright show-report` for screenshots and traces. CI keeps failed run reports for seven days.
+
+The sign-in test exercises the NextAuth callback with a local identity provider that signs test tokens. Other flows use independent sessions for synthetic readers. Tests relay Pusher events locally. They leave the development server and `extension/dist` alone. Google consent and hosted Pusher delivery require separate live verification.
 
 ## Deployment
 
@@ -75,7 +83,7 @@ Knotion is configured for automated deployment to Vercel.
 
 3. Deploy your application to Vercel
 
-GitHub Actions runs lint, type checking, and the web and extension builds. Vercel deploys previews for pull requests and publishes `master` to production.
+GitHub Actions runs lint, type checking, the web and extension builds, and the full test suite. Vercel deploys previews for pull requests and publishes `master` to production.
 
 ### Database
 

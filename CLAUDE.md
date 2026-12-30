@@ -29,7 +29,8 @@ Knotion is a web highlight and annotation tool: users sign in with Google, save 
 | Lint | `pnpm lint` |
 | Typecheck | `pnpm typecheck` |
 | Lint + typecheck | `pnpm check` (run after every change) |
-| Test | none yet: no test suite |
+| Database and browser tests | `pnpm test:e2e` |
+| Before every push or PR | `pnpm verify:pr` |
 | Build | `pnpm build` |
 | Run locally | `pnpm dev` (next dev --turbo on :3000) |
 | Migration status | `pnpm prisma migrate status` (reads `.env`, not `.env.local`) |
@@ -38,7 +39,13 @@ Knotion is a web highlight and annotation tool: users sign in with Google, save 
 | Extension build | `pnpm extension:build` (esbuild -> `extension/dist`) |
 | Format | `pnpm format:write` |
 
-CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`, `pnpm build` and `pnpm extension:build`. `next build` skips lint (`eslint.ignoreDuringBuilds`), so `pnpm check` is the only lint gate. ESLint uses the flat config in `eslint.config.js`, with type-aware rules such as `prefer-nullish-coalescing` and `no-unsafe-*` enforced as errors.
+CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`, `pnpm build`, `pnpm extension:build` and `pnpm test:e2e`. `next build` skips lint (`eslint.ignoreDuringBuilds`), so `pnpm check` is the only lint gate. ESLint uses the flat config in `eslint.config.js`, with type-aware rules such as `prefer-nullish-coalescing` and `no-unsafe-*` enforced as errors.
+
+## End-to-end verification
+
+Run `pnpm verify:pr` before every push or PR. It runs lint, type checking and the full suite. On failure, inspect the terminal output and `test-results/*/error-context.md`. Use `pnpm exec playwright show-report` for screenshots and traces. Fix the issue and rerun the full gate after any targeted checks. Report any checks you couldn't run.
+
+Follow [the test setup](README.md#end-to-end-tests) for the PostgreSQL server tools and Linux dependencies. Playwright installs its browsers automatically. The runner migrates a disposable database, runs `tests/reading.test.ts`, builds the app and tests both the web UI and the unpacked extension. Use `tests/e2e/fixtures.ts` to create readers with isolated sessions. Keep browser tests independent of real accounts, local secrets and external services.
 
 ## Deploy
 

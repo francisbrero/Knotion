@@ -19,7 +19,7 @@ Save articles to read later, highlight passages on the web, and discuss them wit
 
 Save a page from the Chrome toolbar, or select a passage and click **Highlight**. Add a note and check who can see it before you save.
 
-[Download the extension (ZIP)](https://github.com/francisbrero/Knotion/releases/latest/download/knotion-chrome.zip) · [Installation guide](extension/README.md#install-for-knotionvercelapp)
+[Download ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/knotion-chrome.zip) · [Installation guide](extension/README.md#install-for-knotionvercelapp)
 
 ![The Chrome clipper shows the selected passage, a note field, a collection picker and who can see the highlight.](design/Margins-clipper.png)
 

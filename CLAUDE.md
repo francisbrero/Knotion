@@ -39,11 +39,11 @@ Knotion is a web highlight and annotation tool: users sign in with Google, save 
 | Extension build | `pnpm extension:build` (esbuild -> `extension/dist`) |
 | Format | `pnpm format:write` |
 
-CI (`.github/workflows/ci.yml`, on pushes and PRs to `master`) runs `pnpm check`, `pnpm build`, `pnpm extension:build` and `pnpm test:e2e`. `next build` skips lint (`eslint.ignoreDuringBuilds`), so `pnpm check` is the only lint gate. ESLint uses the flat config in `eslint.config.js`, with type-aware rules such as `prefer-nullish-coalescing` and `no-unsafe-*` enforced as errors.
+GitHub Actions is disabled. Run checks locally. Vercel builds the PR preview. When asked to open a PR, share its link and leave it open for review unless the user also requests a merge.
 
 ## End-to-end verification
 
-Run `pnpm verify:pr` before every push or PR. It runs lint, type checking and the full suite. On failure, inspect the terminal output and `test-results/*/error-context.md`. Use `pnpm exec playwright show-report` for screenshots and traces. Fix the issue and rerun the full gate after any targeted checks. Report any checks you couldn't run.
+Run `pnpm verify:pr` before every push or PR. It runs lint, type checking and the full suite. The production build skips lint, so keep `pnpm check` in the local gate. On failure, inspect the terminal output and `test-results/*/error-context.md`. Use `pnpm exec playwright show-report` for screenshots and traces. Fix the issue and rerun the full gate after any targeted checks. Report any checks you couldn't run.
 
 Follow [the test setup](README.md#end-to-end-tests) for the PostgreSQL server tools and Linux dependencies. Playwright installs its browsers automatically. The runner migrates a disposable database, runs `tests/reading.test.ts`, builds the app and tests both the web UI and the unpacked extension. Use `tests/e2e/fixtures.ts` to create readers with isolated sessions. Keep browser tests independent of real accounts, local secrets and external services.
 
@@ -60,7 +60,7 @@ Follow [the test setup](README.md#end-to-end-tests) for the PostgreSQL server to
 
 ## Environment
 
-- `src/env.js` (t3-env + zod) validates env vars at import time, and `next.config.js` imports it, so a missing var fails `dev`, `lint` and `build`. `SKIP_ENV_VALIDATION=1` bypasses validation, but it also drops the schema defaults, and `src/lib/pusher.ts` then crashes at import. CI instead sets placeholder values (see `ci.yml`). Run local builds the same way.
+- `src/env.js` validates env vars at import time. Use `SKIP_ENV_VALIDATION=1` only for static checks because it drops schema defaults. The E2E runner supplies its own environment for the production build and runtime tests.
 - When you add a var, update the zod schema and `runtimeEnv` in `src/env.js`, and `.env.example`.
 - Pusher vars have no defaults and are required: `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`. The clusters default to `us3`. The browser's key and cluster fall back to `PUSHER_KEY` / `PUSHER_CLUSTER` unless `NEXT_PUBLIC_PUSHER_KEY` / `NEXT_PUBLIC_PUSHER_CLUSTER` are set: the `runtimeEnv` in `src/env.js` resolves the fallback and the `env` block in `next.config.js` inlines it into the client bundle.
 - Google OAuth (`src/server/auth.ts`): a gitignored `gcp-oauth.keys.json` at the repo root (`installed` or `web` client) wins when present. Otherwise `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are used. Without either, sign-in uses dummy values and fails.

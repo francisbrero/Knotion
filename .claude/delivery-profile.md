@@ -67,7 +67,7 @@ workflow reports done. At least one row. -->
 
 | Check | What it runs |
 |---|---|
-| build | .github/workflows/ci.yml: pnpm check, pnpm build, pnpm extension:build and pnpm test:e2e on Node 20 |
+| Vercel | Builds the PR preview. Run pnpm verify:pr locally before pushing. GitHub Actions is disabled. |
 
 ## Docs
 

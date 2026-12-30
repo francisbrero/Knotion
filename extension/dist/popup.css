@@ -1,0 +1,128 @@
+@font-face {
+  font-family: DM;
+  src: url("fonts/dm-sans.woff2") format("woff2");
+  font-weight: 100 1000;
+}
+@font-face {
+  font-family: News;
+  src: url("fonts/newsreader.woff2") format("woff2");
+  font-weight: 200 800;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  width: 356px;
+  font:
+    14px/1.45 DM,
+    sans-serif;
+  color: #282620;
+  background: #faf8f2;
+  overflow-wrap: anywhere;
+}
+header,
+footer,
+header b {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+header {
+  background: #f5f2e9;
+  border-bottom: 1px solid #dedad0;
+  padding: 17px 21px;
+}
+header b {
+  font:
+    650 23px/1 News,
+    serif;
+  letter-spacing: -1.3px;
+  gap: 6px;
+}
+a {
+  color: #ac3e22;
+  font-size: 13px;
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+main {
+  padding: 22px;
+}
+h1 {
+  font:
+    500 25px/1.13 News,
+    serif;
+  letter-spacing: -0.7px;
+  margin: 8px 0 18px;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+p,
+small {
+  color: #6c685e;
+  margin: 0;
+}
+#host,
+small {
+  font-size: 12px;
+}
+label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+select,
+button,
+.action {
+  cursor: pointer;
+  border-radius: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  font:
+    500 13px/40px DM,
+    sans-serif;
+}
+select {
+  width: 100%;
+  font-weight: 400;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #c6c2b6;
+  margin: 6px 0 18px;
+}
+button,
+.action {
+  display: inline-block;
+  border: 0;
+  background: #292821;
+  color: #fffdfa;
+  white-space: nowrap;
+}
+button:hover,
+.action:hover {
+  background: #403d33;
+  text-decoration: none;
+}
+button:disabled {
+  opacity: 0.6;
+}
+.action {
+  margin-top: 15px;
+}
+:focus-visible {
+  outline: 2px solid #b44324;
+  outline-offset: 3px;
+}
+.error {
+  color: #a3301e;
+  padding-bottom: 12px;
+}

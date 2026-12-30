@@ -1,0 +1,40 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#282823" stroke-width="3">
+    <ellipse cx="200" cy="200" rx="160" ry="44" transform="rotate(0 200 200)"/>
+    <ellipse cx="200" cy="200" rx="158.3" ry="45.8" transform="rotate(5 200 200)"/>
+    <ellipse cx="200" cy="200" rx="156.6" ry="47.6" transform="rotate(10 200 200)"/>
+    <ellipse cx="200" cy="200" rx="154.9" ry="49.4" transform="rotate(15 200 200)"/>
+    <ellipse cx="200" cy="200" rx="153.2" ry="51.2" transform="rotate(20 200 200)"/>
+    <ellipse cx="200" cy="200" rx="151.5" ry="53" transform="rotate(25 200 200)"/>
+    <ellipse cx="200" cy="200" rx="149.8" ry="54.8" transform="rotate(30 200 200)"/>
+    <ellipse cx="200" cy="200" rx="148.1" ry="56.6" transform="rotate(35 200 200)"/>
+    <ellipse cx="200" cy="200" rx="146.4" ry="58.4" transform="rotate(40 200 200)"/>
+    <ellipse cx="200" cy="200" rx="144.7" ry="60.2" transform="rotate(45 200 200)"/>
+    <ellipse cx="200" cy="200" rx="143" ry="62" transform="rotate(50 200 200)"/>
+    <ellipse cx="200" cy="200" rx="141.3" ry="63.8" transform="rotate(55 200 200)"/>
+    <ellipse cx="200" cy="200" rx="139.6" ry="65.6" transform="rotate(60 200 200)"/>
+    <ellipse cx="200" cy="200" rx="137.9" ry="67.4" transform="rotate(65 200 200)"/>
+    <ellipse cx="200" cy="200" rx="136.2" ry="69.2" transform="rotate(70 200 200)"/>
+    <ellipse cx="200" cy="200" rx="134.5" ry="71" transform="rotate(75 200 200)"/>
+    <ellipse cx="200" cy="200" rx="132.8" ry="72.8" transform="rotate(80 200 200)"/>
+    <ellipse cx="200" cy="200" rx="131.1" ry="74.6" transform="rotate(85 200 200)"/>
+    <ellipse cx="200" cy="200" rx="129.4" ry="76.4" transform="rotate(90 200 200)"/>
+    <ellipse cx="200" cy="200" rx="127.7" ry="78.2" transform="rotate(95 200 200)"/>
+    <ellipse cx="200" cy="200" rx="126" ry="80" transform="rotate(100 200 200)"/>
+    <ellipse cx="200" cy="200" rx="124.3" ry="81.8" transform="rotate(105 200 200)"/>
+    <ellipse cx="200" cy="200" rx="122.6" ry="83.6" transform="rotate(110 200 200)"/>
+    <ellipse cx="200" cy="200" rx="120.9" ry="85.4" transform="rotate(115 200 200)"/>
+    <ellipse cx="200" cy="200" rx="119.2" ry="87.2" transform="rotate(120 200 200)"/>
+    <ellipse cx="200" cy="200" rx="117.5" ry="89" transform="rotate(125 200 200)"/>
+    <ellipse cx="200" cy="200" rx="115.8" ry="90.8" transform="rotate(130 200 200)"/>
+    <ellipse cx="200" cy="200" rx="114.1" ry="92.6" transform="rotate(135 200 200)"/>
+    <ellipse cx="200" cy="200" rx="112.4" ry="94.4" transform="rotate(140 200 200)"/>
+    <ellipse cx="200" cy="200" rx="110.7" ry="96.2" transform="rotate(145 200 200)"/>
+    <ellipse cx="200" cy="200" rx="109" ry="98" transform="rotate(150 200 200)"/>
+    <ellipse cx="200" cy="200" rx="107.3" ry="99.8" transform="rotate(155 200 200)"/>
+    <ellipse cx="200" cy="200" rx="105.6" ry="101.6" transform="rotate(160 200 200)"/>
+    <ellipse cx="200" cy="200" rx="103.9" ry="103.4" transform="rotate(165 200 200)"/>
+    <ellipse cx="200" cy="200" rx="102.2" ry="105.2" transform="rotate(170 200 200)"/>
+    <ellipse cx="200" cy="200" rx="100.5" ry="107" transform="rotate(175 200 200)"/>
+  </g>
+</svg>

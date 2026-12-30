@@ -1,476 +1,326 @@
-// Constants
-const API_BASE_URL = 'http://localhost:3000'; // Change to production URL as needed
-const COMMENT_API_URL = `${API_BASE_URL}/api/trpc/comment.create`;
-const LINK_BY_URL_API_URL = `${API_BASE_URL}/api/trpc/links.getByUrl`;
+import { article, fillChoices, library, request } from "./client";
+import { restore, serialize } from "./range";
+import styles from "./clipper.css";
 
-// State
-let authToken: string | null = null;
-
-// Types
-interface CommentData {
-  linkId: string;
-  text: string;
-  rangeStart: number;
-  rangeEnd: number;
-  rangeSelector: string;
-  parentId?: string;
+const box = document.createElement("div");
+const root = box.attachShadow({ mode: "closed" });
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(styles);
+root.adoptedStyleSheets = [sheet];
+box.style.setProperty("all", "initial", "important");
+box.style.setProperty("display", "contents", "important");
+const marks = new Map<Range, string>();
+let url = location.href;
+let tool: HTMLElement | undefined;
+let panel: HTMLElement | undefined;
+let change: ((range: Range) => void) | undefined;
+let hint: HTMLElement | undefined;
+let fontsAdded = false;
+function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  parent: Node,
+  text?: string,
+  name?: string,
+) {
+  const el = document.createElement(tag);
+  if (name) el.className = name;
+  if (text) el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+function mount() {
+  if (!box.isConnected) document.documentElement.appendChild(box);
+  if (fontsAdded) return;
+  fontsAdded = true;
+  for (const [name, file] of [
+    ["KnotionSans", "dm-sans"],
+    ["KnotionSerif", "newsreader"],
+  ]) {
+    const src = chrome.runtime.getURL("fonts/" + file + ".woff2");
+    const font = new FontFace(name, "url(" + src + ")", { weight: "200 800" });
+    document.fonts.add(font);
+    void font.load().catch(() => {});
+  }
+}
+function link(parent: Node, label: string, href: string, className?: string) {
+  const a = element("a", parent, label, className);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noreferrer noopener";
+  return a;
+}
+function toast(label: string, href?: string) {
+  mount();
+  root.querySelector(".toast")?.remove();
+  const notice = element("div", root, label, "toast");
+  notice.setAttribute("role", "status");
+  if (href) link(notice, "View in Knotion ↗", href);
+  setTimeout(() => notice.remove(), 5000);
 }
 
-interface SerializedRange {
-  startOffset: number;
-  endOffset: number;
-  startContainer: string;
-  endContainer: string;
-  commonAncestor: string;
+function paint() {
+  if ("highlights" in CSS)
+    CSS.highlights.set("knotion-passages", new Highlight(...marks.keys()));
+}
+function dismiss() {
+  change = undefined;
+  panel?.remove();
+  panel = undefined;
+  tool?.remove();
+  tool = undefined;
+  hint?.remove();
+  if ("highlights" in CSS) CSS.highlights.delete("knotion-selection");
 }
 
-// Utility functions for range serialization
-function serializeRange(range: Range): SerializedRange {
-  return {
-    startOffset: range.startOffset,
-    endOffset: range.endOffset,
-    startContainer: getXPath(range.startContainer),
-    endContainer: getXPath(range.endContainer),
-    commonAncestor: getXPath(range.commonAncestorContainer)
+async function openEditor(initial: Range) {
+  dismiss();
+  mount();
+  let range = initial;
+  const source = url;
+  const container = element("aside", root, "", "panel");
+  panel = container;
+  container.setAttribute("role", "dialog");
+  container.setAttribute("aria-label", "Save a highlight to Knotion");
+  const head = element("header", container);
+  const brand = element("div", head, "", "brand");
+  const icon = element("img", brand);
+  icon.alt = "";
+  icon.src = chrome.runtime.getURL("icons/icon48.png");
+  brand.append("Knotion");
+  const close = element("button", head, "×", "close");
+  close.setAttribute("aria-label", "Close");
+  close.onclick = dismiss;
+  const form = element("form", container);
+  element("h2", form, "Highlight");
+  const quote = element("blockquote", form);
+  element(
+    "p",
+    form,
+    "Select a different phrase on the page to change the highlight.",
+  );
+  const noteLabel = element("label", form, "Add a note");
+  const note = element("textarea", noteLabel);
+  note.maxLength = 10000;
+  note.rows = 2;
+  note.placeholder = "What stood out?";
+  const label = element("label", form, "Collection");
+  const select = element("select", label);
+  label.hidden = true;
+  const error = element("p", form);
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const footer = element("footer", form);
+  const audience = element("small", footer, "Checking your library…");
+  const save = element("button", footer, "Save highlight");
+  save.disabled = true;
+  let busy = false;
+  let itemId: string | undefined;
+  const showError = (message: string) => {
+    error.hidden = false;
+    error.textContent = message;
+  };
+  change = (next) => {
+    if (busy) return;
+    range = next;
+    quote.textContent = next.toString().trim();
+    const rect = next.getBoundingClientRect();
+    container.classList.toggle(
+      "left",
+      rect.left + rect.width / 2 > window.innerWidth * 0.58,
+    );
+    if ("highlights" in CSS)
+      CSS.highlights.set("knotion-selection", new Highlight(next));
+  };
+  change(range);
+  window.getSelection()?.removeAllRanges();
+  note.focus({ preventScroll: true });
+
+  function signedOut() {
+    audience.textContent = "Sign in, then reopen the highlight.";
+    save.hidden = true;
+    link(footer, "Sign in ↗", library, "action");
+  }
+  const info = await request({ type: "prepare", url: source });
+  if (panel !== container) return;
+  if (info.login) return signedOut();
+  if (info.error) {
+    audience.textContent = "";
+    showError(info.error);
+    return;
+  }
+  itemId = info.data.id;
+  if (itemId) {
+    const shared = info.data.shared;
+    audience.textContent = shared.length
+      ? "Shared with " + shared.join(", ")
+      : "Only you";
+    void restorePage(source);
+  } else {
+    label.hidden = false;
+    fillChoices(select, info.data.choices, audience);
+  }
+  save.disabled = false;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    if (
+      location.href !== source ||
+      range.toString().trim() !== quote.textContent
+    ) {
+      showError("This page changed. Select the passage again.");
+      return;
+    }
+    busy = note.disabled = select.disabled = save.disabled = true;
+    error.hidden = true;
+    save.textContent = "Saving…";
+    const text = note.value.trim();
+    const result = await request({
+      type: "highlight",
+      url: source,
+      title: document.title,
+      quote: quote.textContent,
+      text,
+      range: serialize(range),
+      collectionId: select.value || null,
+      linkId: itemId,
+    });
+    busy = note.disabled = select.disabled = save.disabled = false;
+    save.textContent = "Save highlight";
+    if (result.login) return signedOut();
+    if (result.error) return showError(result.error);
+    if (panel === container) dismiss();
+    if (location.href === source) {
+      marks.set(range, text);
+      paint();
+      toast("Highlight saved", article(result.data));
+    }
   };
 }
 
-function deserializeRange(serialized: SerializedRange): Range | null {
-  try {
-    const startContainer = getElementByXPath(serialized.startContainer);
-    const endContainer = getElementByXPath(serialized.endContainer);
-    
-    if (!startContainer || !endContainer) return null;
-    
-    const range = document.createRange();
-    range.setStart(startContainer, serialized.startOffset);
-    range.setEnd(endContainer, serialized.endOffset);
-    
-    return range;
-  } catch (error) {
-    console.error('Error deserializing range:', error);
-    return null;
-  }
+function position(el: HTMLElement, x: number, y: number) {
+  const top = Math.min(y, innerHeight - el.offsetHeight - 8);
+  el.style.left =
+    Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)) + "px";
+  el.style.top = Math.max(8, top) + "px";
 }
-
-function getXPath(node: Node): string {
-  if (node.nodeType === Node.DOCUMENT_NODE) {
-    return "/";
-  }
-  
-  if (node.parentNode === null) {
-    return "";
-  }
-
-  const siblings = node.parentNode.childNodes;
-  let position = 1;
-  
-  for (let i = 0; i < siblings.length; i++) {
-    const sibling = siblings[i];
-    if (sibling === node) {
-      const nodeName = node.nodeName.toLowerCase();
-      return getXPath(node.parentNode) + '/' + nodeName + '[' + position + ']';
-    }
-    
-    if (sibling.nodeName === node.nodeName) {
-      position++;
-    }
-  }
-  
-  return "";
-}
-
-function getElementByXPath(xpath: string): Node | null {
-  try {
-    return document.evaluate(
-      xpath,
-      document,
-      null,
-      XPathResult.FIRST_ORDERED_NODE_TYPE,
-      null
-    ).singleNodeValue;
-  } catch (e) {
-    console.error('Error evaluating XPath:', e);
-    return null;
-  }
-}
-
-// Initialize
-async function initialize() {
-  // Get auth token from storage
-  chrome.storage.local.get(['knotion_auth_token'], (result) => {
-    authToken = result.knotion_auth_token;
-  });
-
-  // Add event listener for text selection
-  document.addEventListener('mouseup', handleTextSelection);
-  
-  // Load and highlight existing comments
-  await loadHighlights();
-}
-
-// Handle text selection
-function handleTextSelection(event: MouseEvent) {
-  const selection = window.getSelection();
-  
-  // Remove existing toolbar if any
-  removeCommentToolbar();
-  
-  // Check if there's a valid selection
-  if (!selection || selection.toString().trim().length === 0) {
+function selection(event: MouseEvent | KeyboardEvent) {
+  if (!event.isTrusted || event.target === box) return;
+  tool?.remove();
+  const selected = window.getSelection();
+  if (!selected?.rangeCount || selected.isCollapsed) return;
+  if (
+    document.activeElement?.matches("textarea,input,select,[contenteditable]")
+  )
+    return;
+  const range = selected.getRangeAt(0).cloneRange();
+  if (
+    range.commonAncestorContainer.getRootNode() !== document ||
+    range.startContainer.parentElement?.closest(
+      "textarea,input,select,[contenteditable]",
+    ) ||
+    !range.toString().trim()
+  )
+    return;
+  if (range.toString().length > 20000) {
+    toast("Choose a passage shorter than 20,000 characters.");
     return;
   }
-  
-  // Create and show the comment toolbar
-  const range = selection.getRangeAt(0);
-  createCommentToolbar(range, event);
+  if (change) return change(range);
+  const r = range.getBoundingClientRect();
+  mount();
+  const button = element("button", root, "Highlight", "tool");
+  tool = button;
+  const x = event instanceof MouseEvent ? event.clientX : r.left;
+  position(
+    button,
+    x - button.offsetWidth / 2,
+    r.top > 54 ? r.top - 48 : r.bottom + 8,
+  );
+  button.onmousedown = (e) => e.preventDefault();
+  button.onclick = () => void openEditor(range);
+  if (event instanceof KeyboardEvent) button.focus({ preventScroll: true });
 }
 
-// Create comment toolbar
-function createCommentToolbar(range: Range, event: MouseEvent) {
-  const toolbar = document.createElement('div');
-  toolbar.id = 'knotion-comment-toolbar';
-  toolbar.className = 'knotion-toolbar';
-  
-  const commentBtn = document.createElement('button');
-  commentBtn.textContent = 'Comment';
-  commentBtn.addEventListener('click', () => {
-    openCommentDialog(range);
+async function restorePage(page: string) {
+  const result = await request({ type: "restore", url: page });
+  if (location.href !== page || !result.data) return;
+  for (const mark of result.data) {
+    const range = restore(mark.rangeSelector, mark.quote);
+    if (
+      range &&
+      !Array.from(marks.keys()).some(
+        (saved) =>
+          saved.startContainer === range.startContainer &&
+          saved.startOffset === range.startOffset &&
+          saved.endContainer === range.endContainer &&
+          saved.endOffset === range.endOffset,
+      )
+    )
+      marks.set(range, mark.text);
+  }
+  paint();
+}
+function pageChanged() {
+  if (location.href === url) return;
+  url = location.href;
+  dismiss();
+  marks.clear();
+  paint();
+  void restorePage(url);
+}
+
+if (location.origin !== API_BASE_URL) {
+  document.addEventListener("mouseup", (e) => {
+    pageChanged();
+    selection(e);
   });
-  
-  toolbar.appendChild(commentBtn);
-  
-  // Position the toolbar near the selection
-  const rangeRect = range.getBoundingClientRect();
-  toolbar.style.position = 'absolute';
-  toolbar.style.left = `${rangeRect.right}px`;
-  toolbar.style.top = `${window.scrollY + rangeRect.top - 30}px`;
-  
-  document.body.appendChild(toolbar);
-  
-  // Close toolbar when clicking outside
-  document.addEventListener('mousedown', handleOutsideClick);
-}
-
-// Handle clicks outside the toolbar
-function handleOutsideClick(event: MouseEvent) {
-  const toolbar = document.getElementById('knotion-comment-toolbar');
-  const commentDialog = document.getElementById('knotion-comment-dialog');
-  
-  if (toolbar && !toolbar.contains(event.target as Node) && 
-      commentDialog && !commentDialog.contains(event.target as Node)) {
-    removeCommentToolbar();
-    document.removeEventListener('mousedown', handleOutsideClick);
-  }
-}
-
-// Remove comment toolbar
-function removeCommentToolbar() {
-  const toolbar = document.getElementById('knotion-comment-toolbar');
-  if (toolbar) {
-    toolbar.remove();
-  }
-}
-
-// Open comment dialog
-function openCommentDialog(range: Range) {
-  // Remove toolbar
-  removeCommentToolbar();
-  
-  // Create dialog container using shadow DOM for isolation
-  const dialogContainer = document.createElement('div');
-  dialogContainer.id = 'knotion-comment-container';
-  document.body.appendChild(dialogContainer);
-  
-  // Create shadow root
-  const shadow = dialogContainer.attachShadow({ mode: 'open' });
-  
-  // Create styles
-  const style = document.createElement('style');
-  style.textContent = `
-    .knotion-dialog {
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      background: white;
-      padding: 20px;
-      border-radius: 8px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-      z-index: 10000;
-      width: 300px;
-    }
-    
-    .knotion-dialog textarea {
-      width: 100%;
-      height: 100px;
-      margin-bottom: 10px;
-      padding: 8px;
-      border: 1px solid #ddd;
-      border-radius: 4px;
-      resize: none;
-    }
-    
-    .knotion-dialog-buttons {
-      display: flex;
-      justify-content: flex-end;
-    }
-    
-    .knotion-dialog-buttons button {
-      margin-left: 8px;
-      padding: 8px 12px;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-    
-    .knotion-dialog-buttons button.cancel {
-      background: #f1f1f1;
-    }
-    
-    .knotion-dialog-buttons button.submit {
-      background: #0070f3;
-      color: white;
-    }
-  `;
-  
-  // Create dialog
-  const dialog = document.createElement('div');
-  dialog.id = 'knotion-comment-dialog';
-  dialog.className = 'knotion-dialog';
-  
-  // Dialog content
-  dialog.innerHTML = `
-    <h3>Add Comment</h3>
-    <textarea placeholder="Enter your comment here..."></textarea>
-    <div class="knotion-dialog-buttons">
-      <button class="cancel">Cancel</button>
-      <button class="submit">Save</button>
-    </div>
-  `;
-  
-  // Append style and dialog to shadow root
-  shadow.appendChild(style);
-  shadow.appendChild(dialog);
-  
-  // Get elements
-  const textarea = shadow.querySelector('textarea');
-  const cancelBtn = shadow.querySelector('.cancel');
-  const submitBtn = shadow.querySelector('.submit');
-  
-  // Add event listeners
-  cancelBtn?.addEventListener('click', () => {
-    dialogContainer.remove();
+  // Allow shift+arrow to adjust the selection before focusing the action.
+  document.addEventListener("keyup", (e) => {
+    if (e.key === "Escape") dismiss();
+    if (e.key === "Shift" && !panel) selection(e);
   });
-  
-  submitBtn?.addEventListener('click', async () => {
-    if (textarea && textarea.value.trim()) {
-      // Serialize the range for storage
-      const serializedRange = serializeRange(range);
-      
-      // Save comment
-      await saveComment({
-        text: textarea.value,
-        range: serializedRange
-      });
-      
-      // Close dialog
-      dialogContainer.remove();
-      
-      // Highlight the selection
-      highlightRange(range, textarea.value);
-    }
+  root.addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Escape") dismiss();
+    e.stopPropagation();
   });
-}
-
-// Save comment to the server
-async function saveComment({ text, range }: { text: string, range: SerializedRange }) {
-  if (!authToken) {
-    showNotification('Please log in to KNotion to save comments', 'error');
-    return;
-  }
-  
-  try {
-    // First, get linkId by URL
-    const linkResponse = await fetch(LINK_BY_URL_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
-      },
-      body: JSON.stringify({
-        json: {
-          url: window.location.href
-        }
-      })
-    });
-    
-    if (!linkResponse.ok) {
-      showNotification('This page is not saved in KNotion yet', 'error');
-      return;
-    }
-    
-    const linkData = await linkResponse.json();
-    const linkId = linkData.result.data.id;
-    
-    // Then save the comment
-    const commentData: CommentData = {
-      linkId,
-      text,
-      rangeStart: range.startOffset,
-      rangeEnd: range.endOffset,
-      rangeSelector: JSON.stringify(range)
-    };
-    
-    const response = await fetch(COMMENT_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
-      },
-      body: JSON.stringify({
-        json: commentData
-      })
-    });
-    
-    if (response.ok) {
-      showNotification('Comment saved successfully!', 'success');
-    } else {
-      showNotification('Failed to save comment', 'error');
-    }
-  } catch (error) {
-    console.error('Error saving comment:', error);
-    showNotification('An error occurred while saving your comment', 'error');
-  }
-}
-
-// Show notification
-function showNotification(message: string, type: 'success' | 'error') {
-  const notification = document.createElement('div');
-  notification.className = `knotion-notification ${type}`;
-  notification.textContent = message;
-  
-  document.body.appendChild(notification);
-  
-  // Remove after 3 seconds
-  setTimeout(() => {
-    notification.remove();
-  }, 3000);
-}
-
-// Load and highlight existing comments
-async function loadHighlights() {
-  if (!authToken) return;
-  
-  try {
-    // Get linkId by URL
-    const linkResponse = await fetch(LINK_BY_URL_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
-      },
-      body: JSON.stringify({
-        json: {
-          url: window.location.href
-        }
-      })
-    });
-    
-    if (!linkResponse.ok) return;
-    
-    const linkData = await linkResponse.json();
-    const linkId = linkData.result.data.id;
-    
-    // Get comments for this link
-    const commentsResponse = await fetch(`${API_BASE_URL}/api/trpc/comment.getByLinkId`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
-      },
-      body: JSON.stringify({
-        json: {
-          linkId
-        }
-      })
-    });
-    
-    if (!commentsResponse.ok) return;
-    
-    const commentsData = await commentsResponse.json();
-    const comments = commentsData.result.data;
-    
-    // Highlight each comment's range
-    comments.forEach((comment: any) => {
-      try {
-        const rangeSelector = JSON.parse(comment.rangeSelector);
-        const range = deserializeRange(rangeSelector);
-        
-        if (range) {
-          highlightRange(range, comment.text);
-        }
-      } catch (error) {
-        console.error('Error highlighting comment:', error);
+  document.addEventListener("mousedown", (e) => {
+    if (e.target !== box) tool?.remove();
+  });
+  window.addEventListener(
+    "scroll",
+    () => {
+      tool?.remove();
+      hint?.remove();
+    },
+    true,
+  );
+  let hovered: Range | undefined;
+  document.addEventListener("mousemove", (event) => {
+    if (!marks.size || panel) return;
+    for (const [range, text] of marks) {
+      if (!text) continue;
+      if (
+        Array.from(range.getClientRects()).some(
+          (r) =>
+            event.clientX >= r.left &&
+            event.clientX <= r.right &&
+            event.clientY >= r.top &&
+            event.clientY <= r.bottom,
+        )
+      ) {
+        if (hovered === range && hint?.isConnected) return;
+        hovered = range;
+        hint?.remove();
+        mount();
+        hint = element("div", root, text, "tooltip");
+        position(hint, event.clientX + 10, event.clientY + 18);
+        return;
       }
-    });
-  } catch (error) {
-    console.error('Error loading highlights:', error);
-  }
-}
-
-// Highlight a range of text
-function highlightRange(range: Range, text: string) {
-  const mark = document.createElement('mark');
-  mark.className = 'knotion-highlight';
-  mark.setAttribute('data-comment', text);
-  mark.style.backgroundColor = 'rgba(255, 230, 0, 0.3)';
-  mark.style.cursor = 'pointer';
-  
-  // Add event listener to show comment on hover
-  mark.addEventListener('mouseover', (event) => {
-    const comment = mark.getAttribute('data-comment');
-    if (comment) {
-      showCommentTooltip(comment, event);
     }
+    hint?.remove();
   });
-  
-  mark.addEventListener('mouseout', () => {
-    hideCommentTooltip();
-  });
-  
-  try {
-    range.surroundContents(mark);
-  } catch (error) {
-    console.error('Error highlighting range:', error);
-  }
+  window.addEventListener("popstate", pageChanged);
+  window.addEventListener("hashchange", pageChanged);
+  window.navigation?.addEventListener("navigatesuccess", pageChanged);
+  void restorePage(url);
 }
-
-// Show comment tooltip
-function showCommentTooltip(text: string, event: MouseEvent) {
-  const tooltip = document.createElement('div');
-  tooltip.id = 'knotion-tooltip';
-  tooltip.className = 'knotion-tooltip';
-  tooltip.textContent = text;
-  tooltip.style.position = 'absolute';
-  tooltip.style.left = `${event.pageX}px`;
-  tooltip.style.top = `${event.pageY - 30}px`;
-  tooltip.style.backgroundColor = 'black';
-  tooltip.style.color = 'white';
-  tooltip.style.padding = '5px 10px';
-  tooltip.style.borderRadius = '4px';
-  tooltip.style.zIndex = '10000';
-  
-  document.body.appendChild(tooltip);
-}
-
-// Hide comment tooltip
-function hideCommentTooltip() {
-  const tooltip = document.getElementById('knotion-tooltip');
-  if (tooltip) {
-    tooltip.remove();
-  }
-}
-
-// Run initialization
-initialize(); 

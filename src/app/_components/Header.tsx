@@ -1,18 +1,86 @@
 "use client";
-
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Plus, Search } from "lucide-react";
+import { api } from "~/trpc/react";
+import { useInboxUpdates } from "~/lib/pusher";
+import { Avatar, Brand, highlights, home } from "./common";
+import { useReader } from "./reading-context";
 
-import { SignInButton } from "./auth/SignInButton";
+export function SaveButton() {
+  const { open } = useReader();
+  return (
+    <button
+      className="primary save"
+      onClick={() => open("save")}
+      aria-label="Save link"
+    >
+      <Plus size={18} />
+      <span>Save link</span>
+    </button>
+  );
+}
 
 export function Header() {
+  const { open, user } = useReader();
+  const path = usePathname();
+  const current =
+    path === "/inbox" ? "/inbox" : path === highlights ? highlights : home;
+  const count = api.notifications.count.useQuery(undefined, {
+    refetchInterval: 60000,
+  });
+  const invites = api.collections.incoming.useQuery(undefined, {
+    refetchInterval: 60000,
+  });
+  const unread =
+    (count.data?.count ?? 0) +
+    (invites.data?.filter((i) => !i.acceptedAt).length ?? 0);
+  useInboxUpdates(user.id);
   return (
-    <header className="border-b border-gray-200 bg-white py-4">
-      <div className="container mx-auto flex items-center justify-between px-4">
-        <Link href="/" className="text-2xl font-bold text-purple-700">
-          KNotion
-        </Link>
-        <SignInButton />
+    <header className="bar">
+      <a href="#reading" className="skip">
+        Skip to content
+      </a>
+      <Brand />
+      <nav aria-label="Main">
+        {[
+          [home, "Library"],
+          [highlights, "Highlights"],
+          ["/inbox", "Inbox"],
+        ].map(([url, name]) => (
+          <Link
+            key={name}
+            href={url ?? home}
+            aria-current={current === url ? "page" : undefined}
+          >
+            {name}
+            {url === "/inbox" && unread > 0 && (
+              <span className="unread-count" aria-label={`${unread} unread`}>
+                {unread}
+              </span>
+            )}
+          </Link>
+        ))}
+      </nav>
+      <div className="tools">
+        <button
+          aria-label="Search library"
+          title="Search library (⌘ K)"
+          className="icon"
+          onClick={() => open("search")}
+        >
+          <Search size={20} />
+        </button>
+        <SaveButton />
+        <button
+          className="account"
+          aria-label="Account and tools"
+          title={user.name ?? "Account"}
+          onClick={() => open("account")}
+        >
+          <Avatar person={user} size={33} />
+        </button>
       </div>
     </header>
   );
-} 
+}

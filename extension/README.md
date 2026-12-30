@@ -1,34 +1,36 @@
-# KNotion Chrome Extension
+# Knotion for Chrome
 
-A simple Chrome extension that allows you to save the current page to your KNotion account with one click.
+Use the same Chrome profile for the extension and the signed-in Knotion web app. The service worker sends the existing session cookie to the configured Knotion origin. There is no separate sign-in token to copy.
 
-## Development
+## Build and install
 
-### Prerequisites
-- Node.js and pnpm installed
-- KNotion backend running locally on port 3000 (or update the API_BASE_URL in popup.js)
+Use Node 20 and pnpm 9 at the repository root. The default build connects to the local app on port 3000.
 
-### Building the Extension
-```bash
-# From the project root
+```sh
+pnpm install
 pnpm extension:build
 ```
 
-This will create a `dist` directory in the `extension` folder with the built extension.
+Open `chrome://extensions`, turn on Developer mode, select **Load unpacked**, then choose `extension/dist`. Reload the extension and refresh any already open article tabs after a rebuild. The output includes the icons and the same local typefaces as the web app.
 
-### Installing the Extension in Chrome
-1. Open Chrome and navigate to `chrome://extensions`
-2. Enable "Developer mode" in the top right
-3. Click "Load unpacked" and select the `extension/dist` directory
-4. The extension should now appear in your Chrome toolbar
+To target another running instance, pass its origin as the build argument. Use HTTPS outside local development.
 
-### Usage
-1. Login to your KNotion account using the web interface
-2. Click the KNotion extension icon
-3. Click "Save Current Page" to save the current tab's URL to your KNotion account
+```sh
+pnpm extension:build https://knotion.vercel.app
+```
 
-## Production Deployment
-Before deploying to production, make sure to:
-1. Update the `API_BASE_URL` in popup.js to point to your production server
-2. Replace the placeholder icons with real ones
-3. Package the extension for the Chrome Web Store 
+Rebuild with the default command before committing `extension/dist`.
+
+## On a page
+
+- Click the toolbar icon, optionally choose a collection, and click **Save link**. If the page is already saved, open it in Knotion to edit its collections or restore it from the archive.
+- Select text on an HTTP or HTTPS page and click **Highlight**. Review who can see the passage, optionally add a note and click **Save highlight**. A new page is added to the library automatically.
+- Revisit a highlighted page in the same profile to see saved marks. Hover over a mark to read its note. **View in Knotion** opens the full discussion.
+
+Chrome restricts extensions on internal browser pages and the Chrome Web Store. The clipper skips text fields and editable content.
+
+## How saved marks work
+
+The extension remembers a fingerprint of saved page URLs in local extension storage. Opening an unrelated page doesn't send its address to Knotion. Using the toolbar or opening the highlight editor checks the page in your library. Reloading a known page retrieves its marks from the signed-in account. The clipper does not cache passages or notes on disk.
+
+Native CSS highlights leave the page structure intact. Knotion records the selection and a DOM range. If a page changes, an unambiguous text match can restore the mark even if the original range no longer resolves. Older marks may only have a DOM range.

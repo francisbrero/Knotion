@@ -1,63 +1,352 @@
 "use client";
-
-import { useState } from "react";
-import { useParams } from "next/navigation";
-import { getServerAuthSession } from "~/server/auth";
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Folder, Highlighter, Pencil, Trash2 } from "lucide-react";
 import { api } from "~/trpc/react";
-import { CommentSidebar } from "~/components/ui/CommentSidebar";
-import { Button } from "~/components/ui/button";
+import { useDiscussionUpdates } from "~/lib/pusher";
+import { ArchiveButton } from "../../_components/Archive";
+import {
+  type Article,
+  Audience,
+  Cover,
+  Empty,
+  Failure,
+  highlights,
+  home,
+  host,
+  Loading,
+  Modal,
+  Original,
+  sharedWith,
+  title,
+} from "../../_components/common";
+import {
+  Discussion,
+  Passage,
+  conversations,
+  isPassage,
+} from "../../_components/Discussion";
+import { Page, useReader } from "../../_components/reading-context";
+import { LinkForm, useRefreshLibrary } from "../../_components/LinkForm";
 
 export default function LinkDetailPage() {
-  const params = useParams<{ linkId: string }>();
-  const linkId = params.linkId;
-  const [showComments, setShowComments] = useState(false);
-  
-  // Fetch link data
-  const { data: link, isLoading } = api.links.getById.useQuery(
-    { id: linkId },
-    { enabled: Boolean(linkId) }
+  const { linkId: id } = useParams<{ linkId: string }>();
+  const query = useSearchParams();
+  const back = query.get("back") ?? home;
+  const returnTo = /^\/(dashboard(\/highlights)?|inbox)(\?|$)/.test(back)
+    ? back
+    : home;
+  const source = returnTo.startsWith("/inbox")
+    ? "Inbox"
+    : returnTo.startsWith(highlights)
+      ? "Highlights"
+      : returnTo.includes("view=archive")
+        ? "Archive"
+        : "Library";
+  const focus = query.get("focus");
+  const [overlay, setOverlay] = useState<"edit" | "delete" | "quote" | null>(
+    null,
   );
-  
-  if (isLoading) {
-    return <div className="p-8">Loading...</div>;
-  }
-  
-  if (!link) {
-    return <div className="p-8">Link not found or you don&apos;t have access</div>;
-  }
-  
+  const router = useRouter();
+  const { user, toast } = useReader();
+  const refresh = useRefreshLibrary();
+  const close = () => setOverlay(null);
+  const record = api.links.getById.useQuery({ id }, { retry: false });
+  const notes = api.comment.getByLinkId.useQuery(
+    { linkId: id },
+    { retry: false, refetchOnWindowFocus: "always" },
+  );
+  const link = record.data;
+  useDiscussionUpdates(link ? [id] : []);
+  const remove = api.links.delete.useMutation({
+    onSuccess: async () => {
+      router.replace(home);
+      toast("Link deleted");
+      await refresh({ deleted: true });
+    },
+  });
+  const targetRef = useRef<HTMLElement>(null);
+  const ready = record.isSuccess && notes.isSuccess;
+  useEffect(() => {
+    if (ready && focus && targetRef.current) {
+      const bounds = targetRef.current.getBoundingClientRect();
+      if (bounds.top > window.innerHeight * 0.6)
+        targetRef.current.scrollIntoView({ block: "start" });
+    }
+  }, [focus, ready]);
+  if (record.isLoading)
+    return (
+      <Page ready={false}>
+        <Loading label="Loading link…" />
+      </Page>
+    );
+  if (!link || record.isError)
+    return (
+      <Page>
+        <Empty heading="Link unavailable">
+          <p>It may have been deleted or access may have changed.</p>
+          <Link href={returnTo} className="secondary">
+            Back to {source}
+          </Link>
+        </Empty>
+      </Page>
+    );
+  const owner = link.ownerId === user.id;
+  const shared = sharedWith(link).length > 0;
+  const all = conversations(notes.data ?? []);
+  const clips = all.filter((group) => isPassage(group.root));
+  const general = all.filter((group) => !isPassage(group.root));
+  const heading = shared ? "Discussion" : "Private notes";
+  const hasTarget = (group: (typeof all)[number]) =>
+    group.root.id === focus || group.replies.some((n) => n.id === focus);
   return (
-    <div className="p-8">
-      <div className="max-w-3xl mx-auto">
-        <h1 className="text-2xl font-bold mb-4">{link.title}</h1>
-        <div className="mb-6">
-          <a 
-            href={link.url} 
-            target="_blank" 
-            rel="noopener noreferrer"
-            className="text-blue-500 hover:underline"
-          >
-            {link.url}
-          </a>
+    <Page ready={ready} className="reading">
+      <article>
+        <div className="back-row">
+          <Link className="back-paper" href={returnTo} replace scroll={false}>
+            <ArrowLeft size={17} />
+            {source}
+          </Link>
+          {owner && (
+            <>
+              <ArchiveButton item={link} verbose />
+              <button
+                aria-label="Edit link"
+                title="Edit link"
+                className="icon"
+                onClick={() => setOverlay("edit")}
+              >
+                <Pencil size={16} />
+              </button>
+            </>
+          )}
         </div>
-        
-        <div className="mb-8">
-          <p className="text-gray-700">{link.description}</p>
+        <div className="reading-source">
+          <div>
+            <span className="library-meta">
+              {link.author && link.author + " · "}
+              {host(link)}
+            </span>
+            <h1>{title(link)}</h1>
+            {link.description && <p>{link.description}</p>}
+          </div>
+          <Cover item={link} variant="large" />
         </div>
-        
-        <Button
-          onClick={() => setShowComments(prev => !prev)}
-        >
-          {showComments ? "Hide Comments" : "Show Comments"}
-        </Button>
-      </div>
-      
-      {showComments && (
-        <CommentSidebar
-          linkId={linkId}
-          onClose={() => setShowComments(false)}
-        />
+        <div className="reading-meta">
+          <Original item={link} label="Read original" />
+          {link.collections.map(({ collection }) => (
+            <Link
+              key={collection.id}
+              href={
+                home +
+                "?" +
+                new URLSearchParams({
+                  collection: collection.id,
+                  ...(!owner && { view: "shared" }),
+                }).toString()
+              }
+            >
+              <Folder size={14} />
+              {collection.name}
+            </Link>
+          ))}
+          <div className="tags">
+            {link.tags.map(({ tag }) => (
+              <Link
+                href={home + "?tag=" + encodeURIComponent(tag.id)}
+                key={tag.id}
+              >
+                #{tag.name}
+              </Link>
+            ))}
+          </div>
+          {owner && (
+            <button className="flat" onClick={() => setOverlay("quote")}>
+              <Highlighter size={16} />
+              Add highlight
+            </button>
+          )}
+        </div>
+        {notes.isLoading ? (
+          <Loading label="Loading discussion…" />
+        ) : notes.isError ? (
+          <Failure retry={() => void notes.refetch()}>
+            Couldn’t load the discussion.
+          </Failure>
+        ) : (
+          <>
+            {clips.map((group) => (
+              <section
+                key={group.root.id}
+                className="passage"
+                ref={hasTarget(group) ? targetRef : undefined}
+              >
+                <Passage entry={group.root} link={link} />
+                <Discussion
+                  link={link}
+                  groups={[group]}
+                  heading={heading}
+                  target={hasTarget(group) ? (focus ?? undefined) : undefined}
+                />
+              </section>
+            ))}
+            {(!clips.length || !!general.length) && (
+              <section
+                className="general-notes"
+                ref={general.some(hasTarget) ? targetRef : undefined}
+              >
+                <Discussion
+                  link={link}
+                  groups={general}
+                  heading={clips.length ? "Page notes" : heading}
+                  target={focus ?? undefined}
+                />
+              </section>
+            )}
+            {clips.length > 0 && !general.length && (
+              <details className="add-note">
+                <summary>Add a note to the page</summary>
+                <Discussion link={link} groups={[]} />
+              </details>
+            )}
+          </>
+        )}
+      </article>
+      {overlay === "edit" && (
+        <Modal name="Edit link" close={close}>
+          <LinkForm
+            link={link}
+            close={close}
+            onSaved={() => {
+              toast("Changes saved");
+              close();
+            }}
+          />
+          <button className="danger-link" onClick={() => setOverlay("delete")}>
+            <Trash2 size={15} />
+            Delete link
+          </button>
+        </Modal>
       )}
-    </div>
+      {overlay === "delete" && (
+        <Modal name="Delete this link?" close={close}>
+          <p>
+            “{title(link)}” and its highlights and comments will be permanently
+            deleted for everyone with access.
+          </p>
+          {remove.error && <p role="alert">Couldn’t delete this link.</p>}
+          <div className="actions spaced">
+            <button className="secondary" onClick={close}>
+              Cancel
+            </button>
+            <button
+              className="primary danger"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate({ id })}
+            >
+              Delete link
+            </button>
+          </div>
+        </Modal>
+      )}
+      {overlay === "quote" && <AddPassage link={link} close={close} />}
+    </Page>
   );
-} 
+}
+
+function AddPassage({ link, close }: { link: Article; close: () => void }) {
+  const { toast } = useReader();
+  const [selection, setSelection] = useState<{
+    rangeStart: number;
+    rangeEnd: number;
+  }>();
+  const selectWords = (field: HTMLTextAreaElement) => {
+    const { value, selectionStart, selectionEnd } = field;
+    const leading = value.length - value.trimStart().length;
+    const rangeStart = Math.max(0, selectionStart - leading);
+    const rangeEnd = Math.min(value.trim().length, selectionEnd - leading);
+    setSelection(
+      value.slice(selectionStart, selectionEnd).trim() &&
+        (rangeStart > 0 || rangeEnd < value.trim().length)
+        ? { rangeStart, rangeEnd }
+        : undefined,
+    );
+  };
+  const utils = api.useUtils();
+  const create = api.comment.create.useMutation({
+    async onSuccess() {
+      await Promise.all([
+        utils.comment.invalidate(),
+        utils.links.library.invalidate(),
+      ]);
+      toast("Highlight saved");
+      close();
+    },
+  });
+  return (
+    <Modal name="Add highlight" close={close}>
+      <form
+        className="fields"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (create.isPending) return;
+          const data = new FormData(e.currentTarget);
+          const quote = data.get("quote");
+          const text = data.get("text");
+          if (typeof quote !== "string" || typeof text !== "string") return;
+          create.mutate({
+            linkId: link.id,
+            quote: quote.trim(),
+            text,
+            ...selection,
+          });
+        }}
+      >
+        <label>
+          Passage
+          <textarea
+            className="excerpt"
+            required
+            autoFocus
+            name="quote"
+            onSelect={(e) => selectWords(e.currentTarget)}
+            onChange={() => setSelection(undefined)}
+            aria-describedby="mark-help"
+            maxLength={20000}
+            rows={4}
+            placeholder="Paste text from the original page…"
+          />
+        </label>
+        <p className="muted" id="mark-help">
+          {selection
+            ? "The full passage will be saved with your selection highlighted."
+            : "Select a phrase to highlight it, or leave the whole passage marked."}
+        </p>
+        <label>
+          Add a note <span>(optional)</span>
+          <textarea
+            name="text"
+            rows={3}
+            maxLength={10000}
+            placeholder="What stood out?"
+          />
+        </label>
+        <Audience link={link} />
+        {create.error && (
+          <p className="error" role="alert">
+            Enter a passage and try again.
+          </p>
+        )}
+        <div className="actions">
+          <button className="secondary" type="button" onClick={close}>
+            Cancel
+          </button>
+          <button disabled={create.isPending} className="primary">
+            Save highlight
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

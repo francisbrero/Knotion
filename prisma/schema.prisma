@@ -217,6 +217,16 @@ model LinkInvitation {
     @@index([focusId])
 }
 
+// Short-lived counters survive a revoke and re-invite. Keys contain a
+// digest instead of storing a second copy of the recipient address.
+model InvitationEmailLimit {
+    key       String   @id
+    count     Int      @default(1)
+    expiresAt DateTime
+
+    @@index([expiresAt])
+}
+
 model Notification {
     id        String    @id @default(cuid())
     type      String    // COMMENT, REPLY, MENTION, etc.

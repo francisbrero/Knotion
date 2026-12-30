@@ -38,6 +38,16 @@ PUSHER_SECRET=your-pusher-secret
 PUSHER_CLUSTER=your-pusher-cluster
 ```
 
+### Invitation email
+
+1. [Verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and create a sending key for that domain.
+2. Set `RESEND_API_KEY` and `INVITE_EMAIL_FROM` in Vercel’s production environment. Use a bare sender address such as `invites@your-domain.example`. Keep both variables server-side. Set `NEXTAUTH_URL` to the application’s HTTPS origin, currently `https://knotion.vercel.app`.
+3. Redeploy to pick up the settings. Leave the key unset on previews and local machines unless deliberately testing delivery. Without a sender, the app still saves invitations in Inbox and offers a link to copy.
+
+New article, discussion and collection invitations automatically email addresses that have no Knotion account. The invited reader must sign in with that Google account and accept. Existing readers receive their invites in Inbox. Editing permissions, sharing within an existing group, reopening a link or enabling email later sends no mail.
+
+Delivery runs after the database commit. The app retries temporary failures twice using the same [Resend idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys). Mail is limited to 30 invitations per sender and five per recipient per UTC hour. Provider failures and limits leave the Inbox invitation intact. Use runtime logs and the Resend dashboard to check delivery. The sender sees the same confirmation for every address to keep account membership private.
+
 ### Production Deployment
 
 Once your environment is configured, click "Deploy" to start the deployment process.

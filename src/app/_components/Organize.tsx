@@ -4,6 +4,11 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Form } from "./Form";
 import {
+  CopyInvitation,
+  InviteDelivery,
+  useRevealInvitation,
+} from "./InviteDelivery";
+import {
   ArrowLeft,
   Folder,
   Hash,
@@ -256,11 +261,13 @@ function Access({ item, close }: { item: Item; close: () => void }) {
     async onSuccess() {
       setEmail("");
       await update();
-      toast("Invitation added to Inbox");
     },
   });
+  const latest = useRevealInvitation(invite.isSuccess);
   const cancel = api.collections.revoke.useMutation({
     onSuccess: async () => {
+      invite.reset();
+      setRevoke("");
       await update();
       toast("Access removed");
     },
@@ -282,17 +289,23 @@ function Access({ item, close }: { item: Item; close: () => void }) {
           }
         >
           <p>
-            Invitations appear in the reader’s Knotion Inbox. They get access to
-            every link, highlight and note in this collection.
+            Invited readers can see every link, highlight and note in this
+            collection.
           </p>
+          <InviteDelivery saved={invite.isSuccess} />
           <label>
             Google email
             <input
               required
               autoFocus
               type="email"
+              maxLength={254}
+              disabled={invite.isPending}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (invite.error || invite.isSuccess) invite.reset();
+              }}
             />
           </label>
           <label>
@@ -306,13 +319,18 @@ function Access({ item, close }: { item: Item; close: () => void }) {
       )}
       {list.isError && <Failure retry={() => void list.refetch()} />}
       {list.data?.map((person) => (
-        <div key={person.id} className="access-person justify-between">
+        <div
+          key={person.id}
+          className="access-person justify-between"
+          ref={person.id === invite.data?.id ? latest : undefined}
+        >
           <span className="wrap-anywhere">
             {person.inviteeEmail}
             <small className="block">
               {person.acceptedAt ? "Joined" : "Pending"} ·{" "}
               {person.role === "VIEW" ? "Can view" : "Can comment"}
             </small>
+            {!person.acceptedAt && <CopyInvitation id={person.id} />}
           </span>
           {revoke === person.id ? (
             <button

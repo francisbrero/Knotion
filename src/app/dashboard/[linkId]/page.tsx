@@ -214,6 +214,7 @@ export default function LinkDetailPage() {
               >
                 <Passage entry={group.root} link={link} />
                 <Discussion
+                  key={hasTarget(group) ? focus : undefined}
                   link={link}
                   groups={[group]}
                   heading={heading}
@@ -227,6 +228,7 @@ export default function LinkDetailPage() {
                 ref={general.some(hasTarget) ? targetRef : undefined}
               >
                 <Discussion
+                  key={general.some(hasTarget) ? focus : undefined}
                   link={link}
                   groups={general}
                   heading={

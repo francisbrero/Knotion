@@ -113,6 +113,8 @@ export default async function setup() {
       NEXTAUTH_SECRET: randomUUID(),
       GOOGLE_CLIENT_ID: "test-client",
       GOOGLE_CLIENT_SECRET: "test-secret",
+      RESEND_API_KEY: "e2e-resend",
+      INVITE_EMAIL_FROM: "invites@example.test",
       PUSHER_APP_ID: "e2e",
       PUSHER_KEY: "e2e",
       PUSHER_SECRET: "e2e",

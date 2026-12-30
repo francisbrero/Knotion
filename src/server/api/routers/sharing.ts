@@ -1,19 +1,17 @@
-import { TRPCError } from "@trpc/server";
 import type { Prisma } from "@prisma/client";
 import type { Session } from "next-auth";
 import { z } from "zod";
 import { notifyUser, notifyUsers } from "~/server/events";
+import { deliverInvitation, inviteEmailEnabled } from "~/server/invitations";
 import { audienceIds, audienceSelect, readerIds } from "../audience";
 import { accessible, readerEmail } from "../reading";
-import { createTRPCRouter, protectedProcedure } from "../trpc";
+import { createTRPCRouter, fail, protectedProcedure } from "../trpc";
 
 const id = z.object({ id: z.string().min(1) });
 const role = z.enum(["COMMENT", "VIEW"]);
-const unavailable = () =>
-  new TRPCError({
-    code: "NOT_FOUND",
-    message: "This invitation is no longer available.",
-  });
+function unavailable(): never {
+  fail("NOT_FOUND", "This invitation is no longer available.");
+}
 const person = {
   id: true,
   inviteeEmail: true,
@@ -35,7 +33,7 @@ async function participants(
     },
     select: audienceSelect,
   });
-  if (!link) throw unavailable();
+  if (!link) unavailable();
   const readers = await audienceIds(tx, link);
   // Guests can send to the owner and people already visible in the
   // discussion. Don't reveal silent readers or pending invitees to guests.
@@ -52,11 +50,11 @@ async function participants(
 }
 
 export const sharingRouter = createTRPCRouter({
+  emailEnabled: protectedProcedure.query(inviteEmailEnabled),
+
   participants: protectedProcedure
     .input(id)
-    .query(({ ctx, input }) =>
-      participants(ctx.db, ctx.session.user, input.id),
-    ),
+    .query(({ ctx, input }) => participants(ctx.db, ctx.user, input.id)),
 
   send: protectedProcedure
     .input(
@@ -67,7 +65,7 @@ export const sharingRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const user = ctx.session.user;
+      const { user } = ctx;
       await ctx.db.$transaction(async (tx) => {
         const people = await participants(
           tx,
@@ -75,8 +73,7 @@ export const sharingRouter = createTRPCRouter({
           input.linkId,
           input.focusId,
         );
-        if (!people.some((p) => p.id === input.recipientId))
-          throw unavailable();
+        if (!people.some((p) => p.id === input.recipientId)) unavailable();
         await tx.notification.create({
           data: {
             type: input.focusId ? "DISCUSSION_SHARED" : "ARTICLE_SHARED",
@@ -91,7 +88,7 @@ export const sharingRouter = createTRPCRouter({
 
   // Only the article owner can inspect addresses and manage invitations.
   access: protectedProcedure.input(id).query(async ({ ctx, input }) => {
-    const ownerId = ctx.session.user.id;
+    const ownerId = ctx.user.id;
     const link = await ctx.db.link.findFirst({
       where: { id: input.id, ownerId },
       select: {
@@ -106,7 +103,7 @@ export const sharingRouter = createTRPCRouter({
         },
       },
     });
-    if (!link) throw unavailable();
+    if (!link) unavailable();
     return link;
   }),
 
@@ -121,14 +118,11 @@ export const sharingRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const user = ctx.session.user;
+      const { user } = ctx;
       if (input.email === readerEmail(user))
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "You already own this article.",
-        });
+        fail("BAD_REQUEST", "You already own this article.");
       const { linkId, focusId, email } = input;
-      const readers = await ctx.db.$transaction(async (tx) => {
+      const invitation = await ctx.db.$transaction(async (tx) => {
         const link = await tx.link.findFirst({
           where: {
             id: linkId,
@@ -137,9 +131,10 @@ export const sharingRouter = createTRPCRouter({
           },
           select: { id: true },
         });
-        if (!link) throw unavailable();
+        if (!link) unavailable();
         // The unique pair also protects simultaneous invites from two tabs.
-        const { count } = await tx.linkInvitation.createMany({
+        const [invite] = await tx.linkInvitation.createManyAndReturn({
+          select: { id: true },
           data: {
             linkId,
             inviteeEmail: email,
@@ -149,21 +144,25 @@ export const sharingRouter = createTRPCRouter({
           },
           skipDuplicates: true,
         });
-        if (!count)
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: "Already invited. You can copy a link to this spot below.",
-          });
-        return readerIds(tx, [email]);
+        if (!invite)
+          fail(
+            "CONFLICT",
+            "Already invited. You can copy a link to this spot below.",
+          );
+        return invite;
       });
-      // Don't disclose whether the invitee has a Knotion account.
-      await notifyUsers([user.id, ...readers], "collection-updated");
+      await deliverInvitation(ctx, {
+        id: invitation.id,
+        email,
+        owner: user,
+        kind: focusId ? "discussion" : "article",
+      });
     }),
 
   // This is an envelope only. The title, URL, highlights and comments aren't
   // fetched until the signed-in invitee has explicitly accepted.
   incoming: protectedProcedure.query(async ({ ctx }) => {
-    const email = readerEmail(ctx.session.user);
+    const email = readerEmail(ctx.user);
     if (!email) return [];
     const pending = await ctx.db.linkInvitation.findMany({
       where: { inviteeEmail: email, acceptedAt: null },
@@ -188,9 +187,9 @@ export const sharingRouter = createTRPCRouter({
   respond: protectedProcedure
     .input(id.extend({ accept: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
-      const user = ctx.session.user;
+      const { user } = ctx;
       const email = readerEmail(user);
-      if (!email) throw unavailable();
+      if (!email) unavailable();
       const where = { id: input.id, inviteeEmail: email, acceptedAt: null };
       const invite = await ctx.db.$transaction(async (tx) => {
         const row = await tx.linkInvitation.findFirst({
@@ -201,14 +200,14 @@ export const sharingRouter = createTRPCRouter({
             link: { select: { ownerId: true } },
           },
         });
-        if (!row) throw unavailable();
+        if (!row) unavailable();
         const result = input.accept
           ? await tx.linkInvitation.updateMany({
               where,
               data: { acceptedAt: new Date() },
             })
           : await tx.linkInvitation.deleteMany({ where });
-        if (!result.count) throw unavailable();
+        if (!result.count) unavailable();
         // Keep the article or discussion easy to revisit after the invitation
         // leaves the pending list. Acceptance already opens it, so it is read.
         if (input.accept) {
@@ -233,26 +232,26 @@ export const sharingRouter = createTRPCRouter({
   changeRole: protectedProcedure
     .input(id.extend({ role }))
     .mutation(async ({ ctx, input }) => {
-      const ownerId = ctx.session.user.id;
+      const ownerId = ctx.user.id;
       const [invite] = await ctx.db.linkInvitation.updateManyAndReturn({
         where: { id: input.id, link: { ownerId } },
         data: { role: input.role },
         select: { inviteeEmail: true },
       });
-      if (!invite) throw unavailable();
+      if (!invite) unavailable();
       const readers = await readerIds(ctx.db, [invite.inviteeEmail]);
       await notifyUsers([ownerId, ...readers], "collection-updated");
     }),
 
   revoke: protectedProcedure.input(id).mutation(async ({ ctx, input }) => {
-    const ownerId = ctx.session.user.id;
+    const ownerId = ctx.user.id;
     const where = { id: input.id, link: { ownerId } };
     const readers = await ctx.db.$transaction(async (tx) => {
       const invite = await tx.linkInvitation.findFirst({
         where,
         select: { inviteeEmail: true },
       });
-      if (!invite) throw unavailable();
+      if (!invite) unavailable();
       await tx.linkInvitation.deleteMany({ where });
       return readerIds(tx, [invite.inviteeEmail]);
     });

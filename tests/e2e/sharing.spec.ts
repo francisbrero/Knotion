@@ -1,5 +1,22 @@
 import { test, expect, signIn, liveUpdates } from "./fixtures";
 
+test("live updates require a session and the reader’s own private channel", async ({
+  page,
+  db,
+  guest,
+}) => {
+  const subscribe = (id: string) =>
+    page.request.post("/api/pusher/auth", {
+      form: { socket_id: "1.2", channel_name: "private-user-" + id },
+    });
+  expect((await subscribe(guest.id)).status()).toBe(401);
+  const owner = await signIn(page.context(), db);
+  expect((await subscribe(guest.id)).status()).toBe(403);
+  const own = await subscribe(owner.id);
+  expect(own.status()).toBe(200);
+  expect(own.headers()["cache-control"]).toBe("no-store");
+});
+
 test("viewers need to accept an invitation and lose access on removal", async ({
   page,
   db,

@@ -25,10 +25,10 @@ import {
   Passage,
 } from "../_components/Discussion";
 import { useReader, useReadingPosition } from "../_components/reading-context";
+import { CollectionInvitation } from "../_components/CollectionInvitation";
 import { ArticleInvitation } from "../_components/Share";
 
 type Message = RouterOutputs["notifications"]["list"]["notifications"][number];
-type Incoming = RouterOutputs["collections"]["incoming"];
 const mobile = "(max-width: 780px)";
 function subscribe(fn: () => void) {
   const view = window.matchMedia(mobile);
@@ -323,7 +323,14 @@ export default function Inbox() {
                   ))}
                 </section>
               )}
-              {!!pending.length && <Invitations items={pending} />}
+              {pending.length > 0 && (
+                <section className="mail-group">
+                  <h2>Collection invitations</h2>
+                  {pending.map((item) => (
+                    <CollectionInvitation key={item.id} item={item} />
+                  ))}
+                </section>
+              )}
               {group("Today", recent)}
               {group("Earlier", earlier)}
               <LoadMore feed={list} />
@@ -490,57 +497,5 @@ function MailThread({
         onSent={markRead}
       />
     </>
-  );
-}
-
-function Invitations({ items }: { items: Incoming }) {
-  const utils = api.useUtils();
-  const { toast } = useReader();
-  const router = useRouter();
-  const response = api.collections.respond.useMutation({
-    async onSuccess(_, input) {
-      await Promise.all([
-        utils.collections.incoming.invalidate(),
-        utils.links.invalidate(),
-        utils.comment.highlights.invalidate(),
-      ]);
-      const item = items.find((n) => n.id === input.id);
-      if (input.accept && item)
-        router.push(
-          "/dashboard?view=shared&collection=" +
-            encodeURIComponent(item.collection.id),
-        );
-      else toast("Invitation declined");
-    },
-    onError: () => toast("Invitation no longer available."),
-  });
-  return (
-    <section className="mail-group">
-      <h2>Collection invitations</h2>
-      {items.map((n) => (
-        <div className="invitation" key={n.id}>
-          <p>
-            <b>{n.collection.owner.name ?? "A reader"}</b> invited you to{" "}
-            {n.role === "VIEW" ? "view" : "discuss"} <b>{n.collection.name}</b>.
-          </p>
-          <div className="actions">
-            <button
-              className="secondary"
-              disabled={response.isPending}
-              onClick={() => response.mutate({ id: n.id, accept: false })}
-            >
-              Decline
-            </button>
-            <button
-              className="primary"
-              disabled={response.isPending}
-              onClick={() => response.mutate({ id: n.id, accept: true })}
-            >
-              Accept
-            </button>
-          </div>
-        </div>
-      ))}
-    </section>
   );
 }

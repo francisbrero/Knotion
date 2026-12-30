@@ -7,11 +7,11 @@ Save articles to read later, highlight passages on the web, and discuss them wit
 ## Read together
 
 1. Open a saved article and choose **Share**. To start at a particular passage or reply, use the share button beside that highlight or comment.
-2. Enter the reader’s Google email, choose **Can view** or **Can comment**, and optionally add a message. **Invite** delivers it to their Knotion Inbox. Knotion does not send email.
-3. The reader signs in with that account and accepts in **Inbox** or on the copied link. The article appears under **Library → Shared**. An invitation to a highlight or comment opens that exact discussion.
+2. Enter the reader’s Google email, choose **Can view** or **Can comment**, and optionally add a message. Select **Invite**. Every invitation goes to the reader’s Knotion Inbox. When [email delivery is configured](deployment.md#invitation-email), Knotion also emails anyone who hasn’t joined yet.
+3. The reader signs in with that account and accepts in **Inbox**, from the email or on the copied link. The article appears under **Library → Shared**. An invitation to a highlight or comment opens that exact discussion.
 4. Select **Add highlight** or use the [Chrome extension](extension/README.md) to start another thread. Reply below a passage, or use the reply arrow on a specific comment. For readers who already have access, **Send to Inbox** points them to an article, highlight or comment without changing permissions.
 
-**What readers can see.** An invitation covers the whole article, including previous notes, highlights and replies. The owner’s private tags, other articles and private collections stay private. **Copy link** never grants access. Only the owner can invite new readers, change a direct invitation’s permission or remove it.
+**What readers can see.** An invitation covers the whole article, including previous notes, highlights and replies. The owner’s private tags, other articles and private collections stay private. **Copy link** never grants access. Only the owner can invite new readers, change a direct invitation’s permission or remove it. The email leaves out article titles, URLs, excerpts, comments and personal messages. If email is off or missing, send the reader the copied link after inviting them.
 
 **How permissions combine.** Viewers can read discussions. Commenters can also add highlights, write comments and send items to other participants. A reader with both article and collection access keeps any rights granted by either. Review **Collection access** in the Share dialog when removing a direct invitation.
 
@@ -74,10 +74,10 @@ Each signed-in reader subscribes to a private Pusher channel authorized by `/api
 Run `pnpm install --frozen-lockfile` with Node 20 and pnpm 9. Install PostgreSQL server tools so `pg_config --bindir` points to a directory containing `initdb` and `pg_ctl`. On Ubuntu, install `postgresql` and `libpq-dev` and run `pnpm exec playwright install-deps` once. Run tests as a non-root user. No running database, `.env`, or provider credentials are needed.
 
 - Run `pnpm verify:pr` locally before every push or PR. It runs lint, type checking and the full suite, including builds of the app and extension.
-- `pnpm test:e2e` installs missing browsers, starts and migrates a temporary PostgreSQL database, runs the API integration test and builds a production copy of the app. It runs the web flows in Chromium, Firefox and WebKit and loads the unpacked extension in Chromium.
+- `pnpm test:e2e` installs missing browsers, starts and migrates a temporary PostgreSQL database, runs the API and thread tests and builds a production copy of the app. It runs the web flows in Chromium, Firefox and WebKit and loads the unpacked extension in Chromium.
 - `pnpm test:e2e --project=chromium sharing.spec.ts` focuses on invitations, permissions, live replies and mobile Inbox behavior. After a failure, read `test-results/*/error-context.md` or run `pnpm exec playwright show-report` for screenshots and traces.
 
-The sign-in test exercises the NextAuth callback with a local identity provider that signs test tokens. Other flows use independent sessions for synthetic readers. Tests relay Pusher events locally. They leave the development server and `extension/dist` alone. Google consent and hosted Pusher delivery require separate live verification.
+The sign-in tests exercise the NextAuth callback with a local identity provider that signs test tokens. Tests relay Pusher events locally and capture Resend requests in the temporary database. `invitations.spec.ts` follows the captured links through sign-in, acceptance, discussion and revocation. Tests leave the development server and `extension/dist` alone. Google consent, hosted Pusher delivery and real email delivery require separate live verification.
 
 ## Deployment
 
@@ -93,6 +93,7 @@ Knotion is configured for automated deployment to Vercel.
    - `GOOGLE_CLIENT_ID="your-google-client-id"`
    - `GOOGLE_CLIENT_SECRET="your-google-client-secret"`
    - `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET` and your `PUSHER_CLUSTER` (defaults to `us3`)
+   - For automatic invitations to new readers, set `RESEND_API_KEY` and `INVITE_EMAIL_FROM` as described in [Invitation email](deployment.md#invitation-email).
 
 3. Deploy your application to Vercel
 
@@ -100,7 +101,7 @@ GitHub Actions is disabled. Vercel deploys previews for pull requests and publis
 
 ### Database
 
-Production deployments apply Prisma migrations before building. For a preview, apply migrations to the preview database separately. The sharing migrations add `LinkInvitation` and a nullable notification sender. Existing collection invitations and discussions carry over. Update the web app before distributing the matching extension. See [deployment.md](deployment.md).
+Production deployments apply Prisma migrations before building. For a preview, apply migrations to the preview database separately. The sharing migrations add `LinkInvitation`, a nullable notification sender and short-lived email counters. Existing collection invitations and discussions carry over. Update the web app before distributing the matching extension. See [deployment.md](deployment.md).
 
 ## Coding agents
 

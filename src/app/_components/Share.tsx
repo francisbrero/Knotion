@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { canComment, isShared } from "~/lib/article";
+import { InviteDelivery, useRevealInvitation } from "./InviteDelivery";
 import {
   type Article,
   articlePath,
@@ -52,7 +53,12 @@ export function Share({
       >
         <Share2 size={kind === "comment" ? 14 : 16} />
         {kind !== "comment" && (
-          <span>{kind === "highlight" ? name : "Share"}</span>
+          <span>
+            Share
+            {kind === "highlight" && (
+              <span className="phone:hidden"> highlight</span>
+            )}
+          </span>
         )}
       </button>
       {open && (
@@ -249,9 +255,9 @@ function ManageAccess({
       setEmail("");
       setMessage("");
       await refresh();
-      toast("Invitation sent to their Knotion Inbox");
     },
   });
+  const latest = useRevealInvitation(invite.isSuccess);
   const role = api.sharing.changeRole.useMutation({
     onSuccess: async () => {
       await refresh();
@@ -261,6 +267,7 @@ function ManageAccess({
   const revoke = api.sharing.revoke.useMutation({
     async onSuccess() {
       setConfirm("");
+      invite.reset();
       await refresh();
       toast("Direct invitation removed");
     },
@@ -301,7 +308,7 @@ function ManageAccess({
               placeholder="reader@example.com"
               onChange={(e) => {
                 setEmail(e.target.value);
-                if (invite.error) invite.reset();
+                if (invite.error || invite.isSuccess) invite.reset();
               }}
             />
           </label>
@@ -332,7 +339,7 @@ function ManageAccess({
           </p>
         )}
         <div className="actions">
-          <p>Invitations arrive in Knotion’s Inbox.</p>
+          <InviteDelivery saved={invite.isSuccess} />
           <button className="primary" disabled={busy || !email.trim()}>
             <Send size={15} />
             {invite.isPending ? "Inviting…" : "Invite"}
@@ -349,10 +356,21 @@ function ManageAccess({
         <section className="direct-access">
           <h3>Direct invitations</h3>
           {list.data.invitations.map((reader) => (
-            <div className="access-person" key={reader.id}>
-              <span>
+            <div
+              className="access-person"
+              key={reader.id}
+              ref={
+                invite.variables?.email.trim().toLowerCase() ===
+                reader.inviteeEmail
+                  ? latest
+                  : undefined
+              }
+            >
+              <span className="wrap-anywhere">
                 {reader.inviteeEmail}
-                <small>{reader.acceptedAt ? "Joined" : "Pending"}</small>
+                <small className="block">
+                  {reader.acceptedAt ? "Joined" : "Pending"}
+                </small>
               </span>
               {confirm === reader.id ? (
                 <>

@@ -86,6 +86,21 @@ void test(
       message: "Thoughts?",
     };
     await assert.rejects(anonymous.sharing.invite(invite));
+    await assert.rejects(anonymous.sharing.emailEnabled());
+    assert.equal(await owner.sharing.emailEnabled(), false);
+    const newcomer = { id: prefix + "new", email: prefix + "new@example.test" };
+    const fetch = t.mock.method(
+      globalThis,
+      "fetch",
+      async () => new Response(null, { status: 500 }),
+    );
+    await owner.sharing.invite({ ...invite, email: newcomer.email });
+    assert.equal(fetch.mock.callCount(), 0);
+    const offline = await db.linkInvitation.findFirstOrThrow({
+      where: { linkId, inviteeEmail: newcomer.email },
+    });
+    await owner.sharing.revoke({ id: offline.id });
+    fetch.mock.restore();
     await assert.rejects(outside.sharing.invite(invite));
     await assert.rejects(owner.sharing.invite({ ...invite, linkId: other.id }));
     await assert.rejects(

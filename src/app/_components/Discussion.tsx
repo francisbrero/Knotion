@@ -5,7 +5,6 @@ import { api } from "~/trpc/react";
 import { canComment, isShared } from "~/lib/article";
 import { conversations } from "~/lib/threads";
 import { Share } from "./Share";
-export { conversations };
 import {
   type Article,
   type Note,
@@ -15,6 +14,8 @@ import {
   Original,
 } from "./common";
 import { useReader } from "./reading-context";
+
+export { conversations };
 
 export type Entry = Pick<
   Note,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { notifyUsers } from "~/server/events";
+import { deliverInvitation } from "~/server/invitations";
 import { collectionReaders, readerIds } from "../audience";
 import { readerEmail } from "../reading";
 import {
@@ -149,7 +150,7 @@ export const collectionsRouter = createTRPCRouter({
     .input(
       z.object({
         collectionId: z.string(),
-        email: z.string().trim().email().toLowerCase(),
+        email: z.string().trim().email().max(254).toLowerCase(),
         role: z.enum(["VIEW", "COMMENT"]),
       }),
     )
@@ -174,18 +175,20 @@ export const collectionsRouter = createTRPCRouter({
           };
           if (await tx.invitation.findFirst({ where: target }))
             fail("CONFLICT", "This person has already been invited.");
-          const readers = await readerIds(tx, [input.email]);
-          const invitation = await tx.invitation.create({
+          return tx.invitation.create({
             data: { ...target, role: input.role },
             select: { id: true },
           });
-          return { ...invitation, readers };
         },
         { isolationLevel: "ReadCommitted" },
       );
-      // Do not tell the sender whether the invited address has an account.
-      await notifyUsers(invitation.readers, "collection-updated");
-      return { id: invitation.id };
+      await deliverInvitation(ctx, {
+        id: invitation.id,
+        email: input.email,
+        owner: user,
+        kind: "collection",
+      });
+      return invitation;
     }),
   revoke: protectedById.mutation(async ({ ctx, input }) => {
     const where = {

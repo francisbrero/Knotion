@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, signIn } from "./fixtures";
+import { test, expect, signIn, googleSignIn } from "./fixtures";
 
 test("Google sign-in creates an account and signing out ends the session", async ({
   page,
@@ -11,24 +11,7 @@ test("Google sign-in creates an account and signing out ends the session", async
   await expect(login).toBeVisible();
   await expect(page.getByRole("button", { name: "Save link" })).toHaveCount(0);
   const code = randomUUID();
-  await page.route("https://auth.example.test/authorize**", (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    expect(params.get("client_id")).toBe("test-client");
-    expect(params.get("redirect_uri")).toBe(
-      baseURL + "/api/auth/callback/google",
-    );
-    expect(params.get("code_challenge_method")).toBe("S256");
-    const state = params.get("state");
-    if (!state) throw Error("Missing OAuth state");
-    const location = new URL("/api/auth/callback/google", baseURL);
-    location.search = new URLSearchParams({ code, state }).toString();
-    return route.fulfill({
-      contentType: "text/html",
-      body: `<a href="${location.href}">Approve test sign-in</a>`,
-    });
-  });
-  await login.click();
-  await page.getByRole("link", { name: "Approve test sign-in" }).click();
+  await googleSignIn(page, baseURL, code);
   await expect(page.getByText("Your reading list is empty")).toBeVisible();
   await expect(page).toHaveURL("/dashboard");
   const { id } = await db.user.findUniqueOrThrow({

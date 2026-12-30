@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { Form } from "./Form";
 import {
   ArrowLeft,
   Folder,
@@ -11,7 +13,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { api } from "~/trpc/react";
-import { Empty, Failure, home, Loading, Modal } from "./common";
+import { Empty, Failure, home, Loading, Modal, withQuery } from "./common";
 import { useRefreshLibrary } from "./LinkForm";
 import { Page, useReader } from "./reading-context";
 
@@ -54,7 +56,7 @@ export function Organize({ collections = false }: { collections?: boolean }) {
             {collections ? "Tags" : "Collections"}
           </Link>
         </div>
-        <div className="paper-head">
+        <div className="paper-head justify-between">
           <h1>{heading}</h1>
           {add}
         </div>
@@ -66,15 +68,13 @@ export function Organize({ collections = false }: { collections?: boolean }) {
           <ul>
             {result.data.map((item: Item) => (
               <li key={item.id}>
-                <Link
-                  href={
-                    home + "?" + singular + "=" + encodeURIComponent(item.id)
-                  }
-                >
+                <Link href={withQuery(home, { [singular]: item.id })}>
                   {collections ? <Folder size={19} /> : <Hash size={18} />}
                   <div>
-                    <strong>{item.name}</strong>
-                    <small>
+                    <strong className="text-[16px] font-[580]">
+                      {item.name}
+                    </strong>
+                    <small className="block">
                       {item.visibility &&
                         (item.visibility === "SHARED"
                           ? "Shared · "
@@ -149,44 +149,29 @@ function Edit({
   const remove = task.type === "delete";
   const [name, setName] = useState(item?.name ?? "");
   const [shared, setShared] = useState(item?.visibility === "SHARED");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
   const refresh = useRefreshLibrary();
   const client = api.useUtils().client;
   const { toast } = useReader();
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    if (pending) return;
-    setPending(true);
-    const input = {
-      name: name.trim(),
-      visibility: shared ? ("SHARED" as const) : ("PRIVATE" as const),
-    };
-    try {
-      if (remove && item)
-        await (collections ? client.collections : client.tags).delete.mutate({
-          id: item.id,
-        });
-      else if (item)
-        await (collections ? client.collections : client.tags).update.mutate({
-          id: item.id,
-          ...input,
-        });
-      else
-        await (collections ? client.collections : client.tags).create.mutate(
-          input,
-        );
+  const save = useMutation({
+    async mutationFn() {
+      const resource = collections ? client.collections : client.tags;
+      const input = {
+        name: name.trim(),
+        visibility: shared ? ("SHARED" as const) : ("PRIVATE" as const),
+      };
+      if (remove && item) await resource.delete.mutate({ id: item.id });
+      else if (item) await resource.update.mutate({ id: item.id, ...input });
+      else await resource.create.mutate(input);
+    },
+    async onSuccess() {
       await refresh();
       close();
       toast(
         (collections ? "Collection" : "Tag") +
           (remove ? " deleted" : item ? " updated" : " created"),
       );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t save changes.");
-      setPending(false);
-    }
-  }
+    },
+  });
   return (
     <Modal
       name={
@@ -196,7 +181,20 @@ function Edit({
       }
       close={close}
     >
-      <form className="fields" onSubmit={save}>
+      <Form
+        submit={() => save.mutate()}
+        close={close}
+        danger={remove}
+        disabled={save.isPending || (!remove && !name.trim())}
+        error={save.error?.message}
+        label={
+          remove
+            ? "Delete " + singular
+            : item
+              ? "Save changes"
+              : "Create " + singular
+        }
+      >
         {remove ? (
           <p>
             Remove “{item?.name}” from all links? Your saved links and notes
@@ -238,27 +236,7 @@ function Edit({
             )}
           </>
         )}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" className="secondary" onClick={close}>
-            Cancel
-          </button>
-          <button
-            className={remove ? "primary danger" : "primary"}
-            disabled={pending || (!remove && !name.trim())}
-          >
-            {remove
-              ? "Delete " + singular
-              : item
-                ? "Save changes"
-                : "Create " + singular}
-          </button>
-        </div>
-      </form>
+      </Form>
     </Modal>
   );
 }
@@ -291,17 +269,17 @@ function Access({ item, close }: { item: Item; close: () => void }) {
   return (
     <Modal name={"Access to " + item.name} close={close}>
       {item.visibility === "SHARED" && (
-        <form
-          className="fields"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
+        <Form
+          label="Invite to collection"
+          error={invite.error?.message}
+          disabled={invite.isPending || !email.trim()}
+          submit={(field) =>
             invite.mutate({
               email,
               collectionId: item.id,
-              role: data.get("role") === "VIEW" ? "VIEW" : "COMMENT",
-            });
-          }}
+              role: field("role") === "VIEW" ? "VIEW" : "COMMENT",
+            })
+          }
         >
           <p>
             Invitations appear in the reader’s Knotion Inbox. They get access to
@@ -324,27 +302,14 @@ function Access({ item, close }: { item: Item; close: () => void }) {
               <option value="VIEW">Can view</option>
             </select>
           </label>
-          {invite.error && (
-            <p className="error" role="alert">
-              {invite.error.message}
-            </p>
-          )}
-          <div className="actions">
-            <button
-              className="primary"
-              disabled={invite.isPending || !email.trim()}
-            >
-              Invite to collection
-            </button>
-          </div>
-        </form>
+        </Form>
       )}
       {list.isError && <Failure retry={() => void list.refetch()} />}
       {list.data?.map((person) => (
-        <div key={person.id} className="access-person">
-          <span>
+        <div key={person.id} className="access-person justify-between">
+          <span className="wrap-anywhere">
             {person.inviteeEmail}
-            <small>
+            <small className="block">
               {person.acceptedAt ? "Joined" : "Pending"} ·{" "}
               {person.role === "VIEW" ? "Can view" : "Can comment"}
             </small>

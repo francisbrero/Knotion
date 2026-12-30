@@ -1,21 +1,19 @@
 import { z } from "zod";
-import { TRPCError } from "@trpc/server";
 import type { Prisma } from "@prisma/client";
-import { createTRPCRouter, protectedProcedure } from "../trpc";
+import { createTRPCRouter, fail, protectedProcedure } from "../trpc";
 import {
   accessible,
   browseInput,
   commentSelect,
   linkFilter,
   linkSelect,
+  pagination,
 } from "../reading";
 import { notifyLink, notifyUser } from "~/server/events";
 
-const missing = () =>
-  new TRPCError({
-    code: "NOT_FOUND",
-    message: "This discussion is no longer available.",
-  });
+function missing(): never {
+  fail("NOT_FOUND", "This discussion is no longer available.");
+}
 
 const passageSelect = {
   ...commentSelect,
@@ -43,21 +41,21 @@ export const commentRouter = createTRPCRouter({
         ),
     )
     .mutation(async ({ ctx, input }) => {
-      const user = ctx.session.user;
-      const { linkId, parentId, text } = input;
+      const { user } = ctx;
+      const { linkId, parentId, text, ...passage } = input;
       const { comment, recipient } = await ctx.db.$transaction(async (tx) => {
         const link = await tx.link.findFirst({
           where: { id: linkId, ...accessible(user, true) },
           select: { ownerId: true },
         });
-        if (!link) throw missing();
+        if (!link) missing();
         const parent = parentId
           ? await tx.comment.findFirst({
               where: { id: parentId, linkId, link: accessible(user, true) },
               select: { authorId: true },
             })
           : null;
-        if (parentId && !parent) throw missing();
+        if (parentId && !parent) missing();
         const comment = await tx.comment.create({
           data: {
             authorId: user.id,
@@ -65,11 +63,9 @@ export const commentRouter = createTRPCRouter({
             text,
             parentId,
             ...(!parentId && {
-              quote: input.quote,
-              rangeStart: input.rangeStart,
-              rangeEnd: input.rangeEnd,
-              rangeSelector: input.rangeSelector?.length
-                ? input.rangeSelector
+              ...passage,
+              rangeSelector: passage.rangeSelector?.length
+                ? passage.rangeSelector
                 : null,
             }),
           },
@@ -97,25 +93,22 @@ export const commentRouter = createTRPCRouter({
     .input(z.object({ linkId: z.string() }))
     .query(async ({ ctx, input }) => {
       const link = await ctx.db.link.findFirst({
-        where: { id: input.linkId, ...accessible(ctx.session.user) },
+        where: { id: input.linkId, ...accessible(ctx.user) },
         select: {
           comments: {
-            select: {
-              ...passageSelect,
-              authorId: true,
-            },
+            select: { ...passageSelect, authorId: true },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           },
         },
       });
-      if (!link) throw missing();
+      if (!link) missing();
       return link.comments;
     }),
 
   highlights: protectedProcedure
     .input(browseInput)
     .query(async ({ ctx, input }) => {
-      const user = ctx.session.user;
+      const { user } = ctx;
       const where: Prisma.CommentWhereInput = {
         link: linkFilter(input, user, true),
         parentId: null,
@@ -127,17 +120,17 @@ export const commentRouter = createTRPCRouter({
           : input.sort === "discussion"
             ? { replies: { _count: "desc" } }
             : { createdAt: input.sort === "oldest" ? "asc" : "desc" };
-      const [items, total] = await Promise.all([
+      const { args, page } = pagination(input, 15);
+      const [rows, total] = await Promise.all([
         ctx.db.comment.findMany({
           where,
           orderBy: [order, { id: "asc" }],
-          take: 16,
-          cursor: input.cursor ? { id: input.cursor } : undefined,
+          ...args,
           select: { ...passageSelect, link: { select: linkSelect(user) } },
         }),
         ctx.db.comment.count({ where }),
       ]);
-      const nextCursor = items.length > 15 ? items.pop()?.id : undefined;
+      const { items, nextCursor } = page(rows);
       // One bounded set of links, no per-passage requests. Include replies to replies.
       const replies = items.length
         ? await ctx.db.comment.findMany({

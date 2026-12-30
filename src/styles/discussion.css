@@ -1,93 +1,37 @@
-.discussion-head,
-.comment,
-.comment-by,
-.replying,
-.write,
-.audience {
-  display: flex;
-  align-items: center;
-}
-.discussion-head {
-  border-top: 1px solid #cfccbf;
-  justify-content: space-between;
-  gap: 14px;
-}
-.discussion-head h2 {
-  font-size: 16px;
-  font-weight: 615;
-  letter-spacing: -0.025em;
-}
-.discussion-head h2 span {
-  font-size: 13px;
-  font-weight: 460;
-  color: var(--soft);
-  margin-left: 4px;
-}
 .thread {
-  display: flex;
-  flex-direction: column;
-  gap: 21px;
+  @apply stack phone:gap-[17px] gap-[21px];
 }
 .comment {
-  gap: 13px;
-  align-items: flex-start;
-  position: relative;
+  @apply phone:gap-2.5 relative flex items-start gap-[13px];
 }
-.comment-copy {
-  flex: 1;
+.comment .portrait {
+  @apply phone:size-7!;
 }
 .comment-by {
-  gap: 9px;
-  align-items: baseline;
-  margin: 1px 0 4px;
-  font-size: 12px;
+  @apply text-fine mt-px mb-1 flex items-baseline gap-[9px];
 }
 .comment-by b {
-  color: var(--ink);
-  font-size: 14.5px;
-  font-weight: 620;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  min-width: 0;
+  @apply text-ink min-w-0 truncate text-[14.5px] font-[620];
 }
 .comment-by time {
   flex-shrink: 0;
 }
 .comment p {
-  line-height: 1.55;
-  font-weight: 410;
-  font-size: 15px;
-  color: var(--mid);
-  text-wrap: pretty;
-  white-space: pre-wrap;
+  @apply text-note text-mid compact:text-[14.5px] leading-[1.55] font-[410] text-pretty whitespace-pre-wrap;
 }
 .comment.reply {
-  margin-left: 44px;
+  @apply phone:ml-[35px] ml-11;
 }
 .comment.reply::before {
-  content: "";
-  position: absolute;
-  left: -29px;
-  top: -21px;
-  border-left: 1px solid var(--hair);
-  border-bottom: 1px solid var(--hair);
-  border-radius: 0 0 0 9px;
-  width: 18px;
-  height: 36px;
+  @apply border-hair absolute -top-[21px] -left-[29px] h-9 w-[18px] rounded-bl-[9px] border-b border-l content-[''];
+  @apply phone:-left-[21px] phone:w-[15px];
 }
 .comment.target {
-  scroll-margin-block: 20px;
-  border-radius: 5px;
-  background: var(--shade);
-  box-shadow: 0 0 0 8px var(--shade);
+  @apply rounded-control bg-shade scroll-my-5;
+  box-shadow: 0 0 0 8px var(--color-shade);
 }
 .reply-to {
-  align-self: center;
-  margin: -6px 0 -5px auto;
-  min-width: 30px;
-  min-height: 28px;
-  border-radius: 4px;
+  @apply -mt-1.5 -mb-[5px] ml-auto min-h-7 min-w-[30px] self-center rounded-sm;
 }
 @media (hover: hover) {
   .comment:not(:hover, :focus-within) .reply-to {
@@ -95,121 +39,61 @@
   }
 }
 .reply-to:hover {
-  color: var(--accent);
-  background: var(--wash);
-}
-.replying {
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  color: var(--mid);
-  padding-bottom: 7px;
-  gap: 7px;
-}
-.replying button {
-  min-width: 26px;
-  min-height: 24px;
-}
-.view-only {
-  margin-top: 18px;
-  color: var(--soft);
-  font-size: 13px;
+  @apply bg-wash text-accent;
 }
 .composer {
-  margin-top: 26px;
-  scroll-margin: 20px;
+  @apply phone:mt-[21px] mt-[26px] scroll-m-5;
 }
 .write {
-  background: #fffefa;
-  border: 1px solid #d2cfc1;
-  border-radius: 8px;
-  min-height: 54px;
-  padding: 12px 13px;
-  gap: 12px;
+  @apply row min-h-[54px] gap-3 rounded-lg border border-[#d2cfc1] bg-[#fffefa] px-[13px] py-3;
+  @apply phone:px-2.5 phone:py-[9px];
 }
 .write:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--color-accent);
   outline-offset: -1px;
 }
 .write textarea {
-  flex: 1;
-  border: 0;
+  @apply text-note compact:text-[16px] min-h-[22px] flex-1 resize-none border-0 p-0 leading-[22px];
   outline: none;
-  min-height: 22px;
-  line-height: 22px;
-  resize: none;
-  font-size: 15px;
-  padding: 0;
-}
-.send {
-  background: var(--button);
-  color: white;
-  width: 31px;
-  height: 31px;
-  border-radius: 6px;
-  flex-shrink: 0;
 }
 .send:disabled {
-  background: var(--wash);
-  color: var(--soft);
-  opacity: 1;
+  @apply bg-wash text-soft opacity-100;
 }
 .audience {
-  margin-top: 11px;
-  gap: 5px;
-  font-size: 12px;
+  @apply row text-fine mt-[11px] gap-[5px];
 }
+
+/* Narrower discussions beside passages on the Highlights page. */
 .margin-notes {
-  border-left: 1px solid #dfdccf;
-  padding-left: 27px;
-  align-self: start;
-  margin-left: -28px;
-  position: relative;
+  @apply relative -ml-7 self-start border-l border-[#dfdccf] pl-[27px];
+  @apply tablet:-ml-[18px] tablet:pl-[17px] compact:ml-0.5 compact:self-stretch compact:pl-4;
 }
 .margin-notes::before {
-  content: "";
-  position: absolute;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #be563b;
-  left: -3px;
-  top: 11px;
+  @apply absolute top-[11px] -left-[3px] size-[5px] rounded-full bg-[#be563b] content-[''];
 }
 .margin-notes .thread {
-  gap: 18px;
+  @apply compact:gap-3.5 gap-[18px];
 }
 .margin-notes .comment {
   gap: 11px;
 }
 .margin-notes .comment-by b {
-  font-size: 14px;
+  @apply text-body;
 }
 .margin-notes .comment p {
-  font-size: 14.5px;
-  line-height: 1.52;
+  @apply tablet:text-body text-[14.5px] leading-[1.52];
 }
 .margin-notes .reply {
-  margin-left: 38px;
+  @apply phone:ml-[35px] ml-[38px];
 }
 .margin-notes .reply::before {
-  left: -25px;
-  top: -18px;
-  width: 17px;
-  height: 32px;
+  @apply phone:-left-[21px] phone:w-[15px] -top-[18px] -left-[25px] h-8 w-[17px];
 }
 .inline-reply {
-  align-self: flex-start;
-  min-height: 25px;
-  font-size: 13px;
-  margin: -5px 0 0 38px;
-  gap: 5px;
+  @apply -mt-[5px] ml-[38px] self-start;
 }
 .comment.reply + .inline-reply {
   margin-left: 77px;
-}
-.passage-toggle {
-  display: flex;
-  margin: -8px 0 12px;
 }
 .inline-reply:first-child {
   margin: 0;
@@ -218,59 +102,5 @@
   margin-top: 17px;
 }
 .margin-notes .write {
-  background: #fffdf7;
-  border-color: #d5d0c1;
-  min-height: 48px;
-  padding: 9px 10px;
-  gap: 10px;
-}
-@media (max-width: 970px) {
-  .margin-notes {
-    padding-left: 17px;
-    margin-left: -18px;
-  }
-  .margin-notes .comment p {
-    font-size: 14px;
-  }
-}
-@media (max-width: 780px) {
-  .margin-notes {
-    padding-left: 16px;
-    margin-left: 2px;
-    align-self: stretch;
-  }
-  .margin-notes .thread {
-    gap: 14px;
-  }
-  .write textarea {
-    font-size: 16px;
-  }
-  .comment p {
-    font-size: 14.5px;
-  }
-}
-@media (max-width: 590px) {
-  .comment {
-    gap: 10px;
-  }
-  .comment.reply {
-    margin-left: 35px;
-  }
-  .comment.reply::before {
-    left: -21px;
-    width: 15px;
-  }
-  .comment .portrait {
-    width: 28px !important;
-    height: 28px !important;
-  }
-  .thread {
-    gap: 17px;
-  }
-  .composer {
-    margin-top: 21px;
-  }
-  .write {
-    padding: 9px 10px;
-  }
+  @apply min-h-12 gap-2.5 border-[#d5d0c1] bg-[#fffdf7] px-2.5 py-[9px];
 }

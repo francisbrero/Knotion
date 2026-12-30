@@ -1,119 +1,65 @@
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
+const email = "demo@knotion.app";
+const collectionId = "clsample123456789";
+const linkId = "lksample123456789";
 
-async function main() {
+try {
   console.log("Seeding database...");
-
-  // Create a demo user
-  const demoUser = await prisma.user.upsert({
-    where: { email: "demo@knotion.app" },
+  const { id: ownerId, name } = await prisma.user.upsert({
+    where: { email },
     update: {},
-    create: {
-      email: "demo@knotion.app",
-      name: "Demo User",
-      // In a real app, the user would be created through OAuth,
-      // but for seeding we'll create them directly
-    },
+    create: { email, name: "Demo User" },
   });
+  console.log(`Created demo user: ${name} (${ownerId})`);
 
-  console.log(`Created demo user: ${demoUser.name} (${demoUser.id})`);
-
-  // Create a sample collection
-  const sampleCollection = await prisma.collection.upsert({
-    where: {
-      id: "clsample123456789",
-    },
+  const collection = await prisma.collection.upsert({
+    where: { id: collectionId },
     update: {},
-    create: {
-      id: "clsample123456789",
-      name: "Getting Started",
-      visibility: "PRIVATE",
-      ownerId: demoUser.id,
-    },
+    create: { id: collectionId, name: "Getting Started", ownerId },
   });
+  console.log(`Created sample collection: ${collection.name}`);
 
-  console.log(`Created sample collection: ${sampleCollection.name}`);
-
-  // Create a few sample tags
-  const sampleTags = await Promise.all(
-    ["tutorial", "important", "reference"].map((tagName) =>
-      prisma.tag.upsert({
-        where: {
-          ownerId_name: {
-            ownerId: demoUser.id,
-            name: tagName,
-          },
-        },
+  const tags = await Promise.all(
+    ["tutorial", "important", "reference"].map((name) => {
+      const data = { ownerId, name };
+      return prisma.tag.upsert({
+        where: { ownerId_name: data },
         update: {},
-        create: {
-          name: tagName,
-          ownerId: demoUser.id,
-        },
-      })
-    )
+        create: data,
+      });
+    }),
   );
+  console.log(`Created ${tags.length} sample tags`);
 
-  console.log(`Created ${sampleTags.length} sample tags`);
-
-  // Create a sample link
-  const sampleLink = await prisma.link.upsert({
-    where: {
-      id: "lksample123456789",
-    },
+  const link = await prisma.link.upsert({
+    where: { id: linkId },
     update: {},
     create: {
-      id: "lksample123456789",
+      id: linkId,
+      ownerId,
       url: "https://github.com/knotion-app/knotion",
       title: "KNotion GitHub Repository",
       description: "The official repository for KNotion app",
-      ownerId: demoUser.id,
     },
   });
+  console.log(`Created sample link: ${link.title}`);
 
-  console.log(`Created sample link: ${sampleLink.title}`);
-
-  // Connect the link to the collection
-  await prisma.linkCollection.upsert({
-    where: {
-      linkId_collectionId: {
-        linkId: sampleLink.id,
-        collectionId: sampleCollection.id,
-      },
-    },
-    update: {},
-    create: {
-      linkId: sampleLink.id,
-      collectionId: sampleCollection.id,
-    },
+  await prisma.linkCollection.createMany({
+    data: { linkId, collectionId },
+    skipDuplicates: true,
   });
-
-  // Connect the link to a tag
-  if (sampleTags.length > 0 && sampleTags[0]) {
-    await prisma.linkTag.upsert({
-      where: {
-        linkId_tagId: {
-          linkId: sampleLink.id,
-          tagId: sampleTags[0].id,
-        },
-      },
-      update: {},
-      create: {
-        linkId: sampleLink.id,
-        tagId: sampleTags[0].id,
-      },
+  if (tags[0]) {
+    await prisma.linkTag.createMany({
+      data: { linkId, tagId: tags[0].id },
+      skipDuplicates: true,
     });
   }
-
   console.log("✅ Database seeded successfully!");
+} catch (error) {
+  console.error("Error seeding database:", error);
+  process.exitCode = 1;
+} finally {
+  await prisma.$disconnect();
 }
-
-main()
-  .then(async () => {
-    await prisma.$disconnect();
-  })
-  .catch(async (e) => {
-    console.error("Error seeding database:", e);
-    await prisma.$disconnect();
-    process.exit(1);
-  }); 

@@ -22,13 +22,17 @@ export function SignIn() {
     }
   }
   return (
-    <main className="gate">
-      <section className="entry">
+    <main className="stacked:grid-cols-[1fr] stacked:grid-rows-[auto_1fr] grid min-h-screen grid-cols-[45%_55%] supports-[height:100dvh]:min-h-dvh">
+      <section className="entry stack stacked:px-[7vw] stacked:pt-[29px] stacked:pb-[52px] items-center px-[6vw] pt-[47px] pb-[100px]">
         <Brand />
-        <div className="entry-main">
+        <div className="entry-main my-auto w-full max-w-[396px]">
           <h1>Sign in to Knotion</h1>
           <p>Use the Google account that received your invitation.</p>
-          <button className="google" onClick={enter} disabled={pending}>
+          <button
+            className="google h-[51px] w-full border border-[#afaca0]"
+            onClick={enter}
+            disabled={pending}
+          >
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -62,9 +66,11 @@ export function SignIn() {
           )}
         </div>
       </section>
-      <aside className="showcase">
-        <div className="leaf">
-          <div>Design studio</div>
+      <aside className="row stacked:px-[6vw] stacked:py-[34px] justify-center bg-[#efe7d7] p-12">
+        <div className="leaf max-w-[480px] border-y border-[#777568] pt-[15px] pb-[22px]">
+          <div className="text-fine font-[580] tracking-[0.12em] uppercase">
+            Design studio
+          </div>
           <blockquote>
             “Nothing must be arbitrary or left to chance.{" "}
             <mark>
@@ -74,6 +80,7 @@ export function SignIn() {
             ”
           </blockquote>
           <a
+            className="text-note stacked:text-caption text-[#655c4a] hover:underline"
             href="https://www.vitsoe.com/us/about/good-design"
             target="_blank"
             rel="noopener noreferrer"

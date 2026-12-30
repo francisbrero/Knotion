@@ -1,8 +1,19 @@
 import type { Prisma } from "@prisma/client";
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { createTRPCRouter, protectedProcedure } from "../trpc";
-import { accessible, browseInput, linkFilter, linkSelect } from "../reading";
+import {
+  protectedById,
+  createTRPCRouter,
+  fail,
+  idInput,
+  protectedProcedure,
+} from "../trpc";
+import {
+  accessible,
+  browseInput,
+  linkFilter,
+  linkSelect,
+  pagination,
+} from "../reading";
 import { metadataFor } from "~/server/metadata";
 
 const webUrl = z
@@ -57,10 +68,7 @@ async function organize(
       where: { ownerId, id: { in: collectionIds } },
     });
     if (count !== collectionIds.length)
-      throw new TRPCError({
-        code: "NOT_FOUND",
-        message: "A collection is no longer available.",
-      });
+      fail("NOT_FOUND", "A collection is no longer available.");
     await tx.linkCollection.deleteMany({
       where: {
         linkId,
@@ -98,18 +106,18 @@ async function organize(
 
 const addLink = (reuse: boolean) =>
   protectedProcedure.input(fields).mutation(async ({ ctx, input }) => {
-    const ownerId = ctx.session.user.id;
+    const ownerId = ctx.user.id;
     const existing = await ctx.db.link.findFirst({
       where: { ownerId, url: samePage(input.url) },
     });
     if (existing) {
       if (reuse) return existing;
-      throw new TRPCError({
-        code: "CONFLICT",
-        message: existing.archivedAt
+      fail(
+        "CONFLICT",
+        existing.archivedAt
           ? "This link is in your archive. Restore it from Library."
           : "You’ve already saved this link.",
-      });
+      );
     }
     const meta = await metadataFor(input.url);
     return ctx.db.$transaction(async (tx) => {
@@ -136,18 +144,17 @@ export const linksRouter = createTRPCRouter({
     .input(z.object({ url: webUrl, optional: z.boolean().optional() }))
     .query(async ({ ctx, input }) => {
       const link = await ctx.db.link.findFirst({
-        where: { url: samePage(input.url), ownerId: ctx.session.user.id },
-        select: linkSelect(ctx.session.user),
+        where: { url: samePage(input.url), ownerId: ctx.user.id },
+        select: linkSelect(ctx.user),
       });
-      if (!link && !input.optional)
-        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found" });
+      if (!link && !input.optional) fail("NOT_FOUND", "Link not found");
       return link;
     }),
   save: addLink(true),
   create: addLink(false),
   getAll: protectedProcedure.query(({ ctx }) =>
     ctx.db.link.findMany({
-      where: { ownerId: ctx.session.user.id },
+      where: { ownerId: ctx.user.id },
       orderBy: { createdAt: "desc" },
       include: { tags: { include: { tag: true } } },
     }),
@@ -155,7 +162,7 @@ export const linksRouter = createTRPCRouter({
   library: protectedProcedure
     .input(browseInput)
     .query(async ({ ctx, input }) => {
-      const user = ctx.session.user;
+      const { user } = ctx;
       const where = linkFilter(input, user);
       const sort: Prisma.LinkOrderByWithRelationInput =
         input.sort === "title"
@@ -163,48 +170,41 @@ export const linksRouter = createTRPCRouter({
           : input.sort === "discussion"
             ? { comments: { _count: "desc" } }
             : { createdAt: input.sort === "oldest" ? "asc" : "desc" };
-      const [items, total] = await Promise.all([
+      const { args, page } = pagination(input, 30);
+      const [rows, total] = await Promise.all([
         ctx.db.link.findMany({
           where,
           select: linkSelect(user),
           orderBy: [sort, { id: "asc" }],
-          take: 31,
-          cursor: input.cursor ? { id: input.cursor } : undefined,
+          ...args,
         }),
         ctx.db.link.count({ where }),
       ]);
-      return {
-        nextCursor: items.length > 30 ? items.pop()?.id : undefined,
-        items,
-        total,
-      };
+      return { ...page(rows), total };
     }),
-  getById: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const user = ctx.session.user;
-      const link = await ctx.db.link.findFirst({
-        where: { id: input.id, ...accessible(user) },
-        select: linkSelect(user),
-      });
-      if (!link)
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "This link is unavailable or hasn’t been shared with you.",
-        });
-      return link;
-    }),
+  getById: protectedById.query(async ({ ctx, input }) => {
+    const { user } = ctx;
+    const link = await ctx.db.link.findFirst({
+      where: { id: input.id, ...accessible(user) },
+      select: linkSelect(user),
+    });
+    if (!link)
+      fail(
+        "NOT_FOUND",
+        "This link is unavailable or hasn’t been shared with you.",
+      );
+    return link;
+  }),
   update: protectedProcedure
-    .input(fields.partial().extend({ id: z.string() }))
+    .input(fields.partial().merge(idInput))
     .mutation(async ({ ctx, input }) => {
-      const ownerId = ctx.session.user.id;
+      const ownerId = ctx.user.id;
       const where = { id: input.id, ownerId };
       const old = await ctx.db.link.findUnique({
         where,
         select: { url: true },
       });
-      if (!old)
-        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found" });
+      if (!old) fail("NOT_FOUND", "Link not found");
       const moved = !!input.url && input.url !== old.url;
       if (
         moved &&
@@ -214,10 +214,7 @@ export const linksRouter = createTRPCRouter({
           select: { id: true },
         }))
       ) {
-        throw new TRPCError({
-          code: "CONFLICT",
-          message: "You’ve already saved that link.",
-        });
+        fail("CONFLICT", "You’ve already saved that link.");
       }
       const meta =
         moved && input.url ? await metadataFor(input.url) : undefined;
@@ -242,25 +239,21 @@ export const linksRouter = createTRPCRouter({
       });
     }),
   archive: protectedProcedure
-    .input(z.object({ id: z.string(), archived: z.boolean() }))
+    .input(idInput.extend({ archived: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
       const [updated] = await ctx.db.link.updateManyAndReturn({
-        where: { id: input.id, ownerId: ctx.session.user.id },
+        where: { id: input.id, ownerId: ctx.user.id },
         data: { archivedAt: input.archived ? new Date() : null },
         select: { id: true, archivedAt: true },
       });
-      if (!updated)
-        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found." });
+      if (!updated) fail("NOT_FOUND", "Link not found.");
       return updated;
     }),
-  delete: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => {
-      const result = await ctx.db.link.deleteMany({
-        where: { id: input.id, ownerId: ctx.session.user.id },
-      });
-      if (!result.count)
-        throw new TRPCError({ code: "NOT_FOUND", message: "Link not found." });
-      return { success: true };
-    }),
+  delete: protectedById.mutation(async ({ ctx, input }) => {
+    const result = await ctx.db.link.deleteMany({
+      where: { id: input.id, ownerId: ctx.user.id },
+    });
+    if (!result.count) fail("NOT_FOUND", "Link not found.");
+    return { success: true };
+  }),
 });

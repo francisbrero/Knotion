@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Folder, Highlighter, Pencil, Trash2 } from "lucide-react";
 import { api } from "~/trpc/react";
-import { useDiscussionUpdates } from "~/lib/pusher";
+import { Form } from "../../_components/Form";
 import { ArchiveButton } from "../../_components/Archive";
 import {
   type Article,
@@ -20,11 +20,13 @@ import {
   Original,
   sharedWith,
   title,
+  withQuery,
 } from "../../_components/common";
 import {
   Discussion,
   Passage,
-  conversations,
+  containsNote,
+  useDiscussion,
   isPassage,
 } from "../../_components/Discussion";
 import { Page, useReader } from "../../_components/reading-context";
@@ -52,13 +54,8 @@ export default function LinkDetailPage() {
   const { user, toast } = useReader();
   const refresh = useRefreshLibrary();
   const close = () => setOverlay(null);
-  const record = api.links.getById.useQuery({ id }, { retry: false });
-  const notes = api.comment.getByLinkId.useQuery(
-    { linkId: id },
-    { retry: false, refetchOnWindowFocus: "always" },
-  );
+  const { record, notes, groups } = useDiscussion(id, true);
   const link = record.data;
-  useDiscussionUpdates(link ? [id] : []);
   const remove = api.links.delete.useMutation({
     onSuccess: async () => {
       router.replace(home);
@@ -94,12 +91,10 @@ export default function LinkDetailPage() {
     );
   const owner = link.ownerId === user.id;
   const shared = sharedWith(link).length > 0;
-  const all = conversations(notes.data ?? []);
-  const clips = all.filter((group) => isPassage(group.root));
-  const general = all.filter((group) => !isPassage(group.root));
+  const clips = groups.filter((group) => isPassage(group.root));
+  const general = groups.filter((group) => !isPassage(group.root));
   const heading = shared ? "Discussion" : "Private notes";
-  const hasTarget = (group: (typeof all)[number]) =>
-    group.root.id === focus || group.replies.some((n) => n.id === focus);
+  const hasTarget = containsNote(focus);
   return (
     <Page ready={ready} className="reading">
       <article>
@@ -123,8 +118,8 @@ export default function LinkDetailPage() {
           )}
         </div>
         <div className="reading-source">
-          <div>
-            <span className="library-meta">
+          <div className="phone:contents flex-1">
+            <span className="library-meta phone:col-start-1 phone:row-start-1">
               {link.author && link.author + " · "}
               {host(link)}
             </span>
@@ -138,14 +133,10 @@ export default function LinkDetailPage() {
           {link.collections.map(({ collection }) => (
             <Link
               key={collection.id}
-              href={
-                home +
-                "?" +
-                new URLSearchParams({
-                  collection: collection.id,
-                  ...(!owner && { view: "shared" }),
-                }).toString()
-              }
+              href={withQuery(home, {
+                collection: collection.id,
+                view: owner ? undefined : "shared",
+              })}
             >
               <Folder size={14} />
               {collection.name}
@@ -153,10 +144,7 @@ export default function LinkDetailPage() {
           ))}
           <div className="tags">
             {link.tags.map(({ tag }) => (
-              <Link
-                href={home + "?tag=" + encodeURIComponent(tag.id)}
-                key={tag.id}
-              >
+              <Link href={withQuery(home, { tag: tag.id })} key={tag.id}>
                 #{tag.name}
               </Link>
             ))}
@@ -179,7 +167,7 @@ export default function LinkDetailPage() {
             {clips.map((group) => (
               <section
                 key={group.root.id}
-                className="passage"
+                className="passage scroll-m-5 border-t border-[#cfccbf] pb-[30px]"
                 ref={hasTarget(group) ? targetRef : undefined}
               >
                 <Passage entry={group.root} link={link} />
@@ -193,7 +181,7 @@ export default function LinkDetailPage() {
             ))}
             {(!clips.length || !!general.length) && (
               <section
-                className="general-notes"
+                className="scroll-m-5"
                 ref={general.some(hasTarget) ? targetRef : undefined}
               >
                 <Discussion
@@ -205,8 +193,8 @@ export default function LinkDetailPage() {
               </section>
             )}
             {clips.length > 0 && !general.length && (
-              <details className="add-note">
-                <summary>Add a note to the page</summary>
+              <details className="text-mid py-2.5">
+                <summary className="font-[540]">Add a note to the page</summary>
                 <Discussion link={link} groups={[]} />
               </details>
             )}
@@ -223,7 +211,10 @@ export default function LinkDetailPage() {
               close();
             }}
           />
-          <button className="danger-link" onClick={() => setOverlay("delete")}>
+          <button
+            className="danger-link mt-3.5"
+            onClick={() => setOverlay("delete")}
+          >
             <Trash2 size={15} />
             Delete link
           </button>
@@ -236,7 +227,7 @@ export default function LinkDetailPage() {
             deleted for everyone with access.
           </p>
           {remove.error && <p role="alert">Couldn’t delete this link.</p>}
-          <div className="actions spaced">
+          <div className="actions mt-5">
             <button className="secondary" onClick={close}>
               Cancel
             </button>
@@ -286,22 +277,19 @@ function AddPassage({ link, close }: { link: Article; close: () => void }) {
   });
   return (
     <Modal name="Add highlight" close={close}>
-      <form
-        className="fields"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (create.isPending) return;
-          const data = new FormData(e.currentTarget);
-          const quote = data.get("quote");
-          const text = data.get("text");
-          if (typeof quote !== "string" || typeof text !== "string") return;
+      <Form
+        label="Save highlight"
+        close={close}
+        disabled={create.isPending}
+        error={create.error ? "Enter a passage and try again." : undefined}
+        submit={(field) =>
           create.mutate({
             linkId: link.id,
-            quote: quote.trim(),
-            text,
+            quote: field("quote"),
+            text: field("text"),
             ...selection,
-          });
-        }}
+          })
+        }
       >
         <label>
           Passage
@@ -333,20 +321,7 @@ function AddPassage({ link, close }: { link: Article; close: () => void }) {
           />
         </label>
         <Audience link={link} />
-        {create.error && (
-          <p className="error" role="alert">
-            Enter a passage and try again.
-          </p>
-        )}
-        <div className="actions">
-          <button className="secondary" type="button" onClick={close}>
-            Cancel
-          </button>
-          <button disabled={create.isPending} className="primary">
-            Save highlight
-          </button>
-        </div>
-      </form>
+      </Form>
     </Modal>
   );
 }

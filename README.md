@@ -2,7 +2,18 @@
 
 Save articles to read later, highlight passages on the web, and discuss them with people you invite.
 
-[Open Knotion](https://knotion.vercel.app) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
+[Open Knotion](https://knotion.vercel.app) · [Read together](#read-together) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
+
+## Read together
+
+1. Open a saved article and choose **Share**. To start at a particular passage or reply, use the share button beside that highlight or comment.
+2. Enter the reader’s Google email, choose **Can view** or **Can comment**, and optionally add a message. **Invite** delivers it to their Knotion Inbox. Knotion does not send email.
+3. The reader signs in with that account and accepts in **Inbox** or on the copied link. The article appears under **Library → Shared**. An invitation to a highlight or comment opens that exact discussion.
+4. Select **Add highlight** or use the [Chrome extension](extension/README.md) to start another thread. Reply below a passage, or use the reply arrow on a specific comment. For readers who already have access, **Send to Inbox** points them to an article, highlight or comment without changing permissions.
+
+**What readers can see.** An invitation covers the whole article, including previous notes, highlights and replies. The owner’s private tags, other articles and private collections stay private. **Copy link** never grants access. Only the owner can invite new readers, change a direct invitation’s permission or remove it.
+
+**How permissions combine.** Viewers can read discussions. Commenters can also add highlights, write comments and send items to other participants. A reader with both article and collection access keeps any rights granted by either. Review **Collection access** in the Share dialog when removing a direct invitation.
 
 ## Walkthrough
 
@@ -34,7 +45,7 @@ Open [Knotion](https://knotion.vercel.app) in your phone’s browser. Each Inbox
 - **Library** at `/dashboard` opens on saved links. Search by title, author, source, tag, collection, passage or comment. Archiving preserves discussions and can be undone.
 - **Highlights** at `/dashboard/highlights` pairs each passage with its discussion. Select text with the [Chrome extension](extension/README.md), or open a saved link and use **Add highlight** to paste a passage. Select a phrase inside the pasted text to mark just that part.
 - **Inbox** at `/inbox` shows invitations, comments and replies. Desktop previews the first discussion without clearing its unread state. On mobile each conversation opens separately. Draft replies survive navigation within the tab until reload or sign-out.
-- **Sharing** is invitation-only. Create a shared collection and use **Manage access** to invite a reader to view or comment. Invitations appear in the recipient’s Knotion Inbox when they sign in with Google. Everyone with access to a link can see its highlights and discussion.
+- **Sharing** is invitation-only. Invite readers to a single article or use **Manage access** on a shared collection to give them access to all its articles.
 
 Use the profile menu for collections, tags, the bookmarklet and keyboard shortcuts.
 
@@ -56,7 +67,9 @@ pnpm dev
 pnpm extension:build
 ```
 
-Run `pnpm check` and `pnpm build` for the web app. With a migrated, disposable local PostgreSQL database, run `NODE_ENV=test pnpm exec tsx --test tests/reading.test.ts` to exercise invitations, privacy, reply routing, archive and Inbox. The test stubs Pusher and skips non-loopback databases.
+Run `pnpm check` and `pnpm build` for the web app. Run `pnpm test` with the environment variables exported and both database URLs pointing at a migrated, disposable local PostgreSQL database. The integration tests stub Pusher and skip non-loopback databases. They cover invitations, overlapping permissions, revocation, notification privacy, the clipper and the reading library. Thread tests also exercise out-of-order replies.
+
+Each signed-in reader subscribes to a private Pusher channel authorized by `/api/pusher/auth`. Events tell the app to refresh. The server checks access again before returning any content. If the subscription is unavailable, visible tabs refresh every 15 seconds.
 
 ## Deployment
 
@@ -75,11 +88,11 @@ Knotion is configured for automated deployment to Vercel.
 
 3. Deploy your application to Vercel
 
-GitHub Actions runs lint, type checking, and the web and extension builds. Vercel deploys previews for pull requests and publishes `master` to production.
+GitHub Actions runs lint, type checking, migrations and tests on disposable Postgres, and both builds. Vercel deploys previews for pull requests and publishes `master` to production.
 
 ### Database
 
-Production deployments apply Prisma migrations before building. For a preview, apply migrations to the preview database separately. The reading library migration adds nullable columns so old links stay in Saved and existing highlight ranges remain intact. Older highlights without selected text keep their notes and a link to the original page. See [deployment.md](deployment.md).
+Production deployments apply Prisma migrations before building. For a preview, apply migrations to the preview database separately. The sharing migrations add `LinkInvitation` and a nullable notification sender. Existing collection invitations and discussions carry over. Update the web app before distributing the matching extension. See [deployment.md](deployment.md).
 
 ## Coding agents
 

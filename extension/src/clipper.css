@@ -71,6 +71,7 @@ form {
   padding: 21px 22px 22px;
 }
 h2,
+legend,
 label {
   font-size: 13px;
   font-weight: 600;
@@ -79,6 +80,43 @@ label {
 }
 label {
   margin-top: 18px;
+}
+fieldset {
+  padding: 0;
+  margin: 18px 0 0;
+  border: none;
+  min-width: 0;
+}
+fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #d9d5c8;
+  border-radius: 6px;
+  font-weight: 450;
+  margin-top: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+fieldset label:has(:checked) {
+  background: #f7ede2;
+  border-color: #c66c4c;
+}
+fieldset label:has(:disabled) {
+  color: #706e63;
+  cursor: default;
+}
+fieldset input,
+.review input {
+  accent-color: #ad4123;
+  margin: 0;
+  flex-shrink: 0;
+}
+.review {
+  display: flex;
+  gap: 8px;
+  color: #953721;
+  cursor: pointer;
 }
 blockquote {
   margin: 14px 0 8px;
@@ -211,6 +249,72 @@ a {
   max-height: 9em;
   overflow: hidden;
   pointer-events: none;
+}
+.tooltip strong {
+  color: #a33720;
+  font-weight: 580;
+}
+.thread-status {
+  margin-top: 16px;
+}
+.thread {
+  max-height: 26vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.byline,
+.reply-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin-top: 14px;
+}
+.byline a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: inherit;
+}
+.byline a:hover,
+.byline button:hover {
+  text-decoration: underline;
+}
+.byline span,
+.reply-target span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: #686458;
+}
+.byline button {
+  flex-shrink: 0;
+  margin-left: auto;
+  background: none;
+  color: #a33720;
+  min-height: 24px;
+  padding: 0 3px;
+}
+.thread:not(.can-reply) .byline button {
+  display: none;
+}
+.reply-target {
+  padding-left: 9px;
+  border-radius: 5px;
+  background: #f1eee4;
+}
+.reply-target .close {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.reply-target:not([hidden]) + label {
+  margin-top: 8px;
+}
+.thread p,
+.tooltip p {
+  color: #484537;
+  font-size: 14px;
+  margin-top: 3px;
 }
 @media (max-width: 480px) {
   .panel,

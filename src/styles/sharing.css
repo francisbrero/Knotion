@@ -1,0 +1,386 @@
+.story-people,
+.shared-by,
+.passage-by,
+.copy-share,
+.share-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.review-audience {
+  background: var(--active);
+  padding: 9px 12px;
+  border-radius: 5px;
+  color: var(--mid);
+  gap: 9px;
+  cursor: pointer;
+}
+.review-audience input {
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.story .library-meta {
+  align-items: center;
+}
+.story .library-meta > span:first-child {
+  flex: 0 1 auto;
+}
+.story .story-people {
+  color: var(--accent);
+  gap: 5px;
+  margin-left: 6px;
+}
+.story small {
+  color: var(--soft);
+}
+.share-button {
+  flex-shrink: 0;
+  gap: 6px;
+}
+.share-article {
+  font-size: 13.5px;
+  min-height: 36px;
+  font-weight: 545;
+}
+.back-row .share-article {
+  padding: 0 14px;
+  color: white;
+  background: var(--button);
+  border-radius: 5px;
+}
+.back-row .share-article:hover {
+  background: var(--accent);
+}
+.article-owner {
+  color: var(--mid);
+  font-size: 13px;
+  margin-top: 22px;
+}
+.article-owner + .reading-source {
+  margin-top: 20px;
+}
+.passage-by {
+  font-size: 12px;
+  color: var(--soft);
+  gap: 7px;
+  margin: 19px 0 10px;
+}
+.passage-by > span:not(.portrait) {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.passage-by time {
+  white-space: nowrap;
+}
+.share-highlight {
+  margin-left: auto;
+  font-size: 13px;
+  min-height: 32px;
+  color: var(--mid);
+}
+.share-highlight:hover {
+  color: var(--accent);
+}
+.papers .passage-by + blockquote {
+  margin-top: 10px;
+}
+.passage.focused .passage-by {
+  color: var(--accent);
+}
+.passage.focused blockquote {
+  padding-left: 16px;
+  border-left: 3px solid var(--accent);
+}
+.share-preview {
+  gap: 13px;
+  margin-bottom: 14px;
+}
+/* Keep the close and copy controls reachable even with many invitations. */
+@media (min-height: 450px) {
+  .sheet:has(.share-dialog),
+  .share-dialog {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sheet:has(.share-dialog) {
+    overflow: hidden;
+  }
+  .share-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 5px 9px;
+    margin: -5px -9px;
+  }
+  .copy-share,
+  .manual-link {
+    flex-shrink: 0;
+  }
+}
+.share-preview strong,
+.share-preview p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.share-preview strong {
+  font-size: 15px;
+  font-weight: 610;
+  line-height: 1.35;
+}
+.share-preview p {
+  margin-top: 4px;
+  color: var(--mid);
+  font: 430 18px/1.3 var(--book);
+}
+.share-explanation {
+  font-size: 13.5px;
+  color: var(--mid);
+  margin-bottom: 18px;
+}
+.share-explanation strong {
+  color: var(--ink);
+  font-weight: 590;
+}
+.send-discussion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding-bottom: 17px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--hair);
+}
+.send-discussion .secondary {
+  min-height: 42px;
+  font-size: 13px;
+}
+.send-discussion .error {
+  grid-column: 1 / -1;
+}
+.forwarded {
+  margin-bottom: 18px;
+  color: var(--mid);
+  font-size: 13px;
+}
+.mail-article {
+  margin: 22px 0;
+  display: grid;
+  gap: 17px;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.mail-article > p {
+  color: var(--mid);
+  font-size: 15px;
+}
+.mail-passage {
+  padding-left: 13px;
+  border-left: 3px solid var(--hair);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 430 21px/1.3 var(--book);
+}
+.mail-passage:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.invite-form {
+  gap: 12px;
+}
+.invite-fields {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.invite-fields label {
+  min-width: 0;
+}
+.invite-form summary {
+  width: fit-content;
+  font-weight: 510;
+  color: var(--accent);
+}
+.invite-form summary span {
+  color: var(--soft);
+  font-weight: 420;
+}
+.invite-form .actions p {
+  margin-right: auto;
+  color: var(--soft);
+  font-size: 13px;
+}
+.direct-access {
+  border-top: 1px solid var(--hair);
+  margin-top: 19px;
+  padding-top: 17px;
+}
+.direct-access h3 {
+  font-weight: 610;
+  font-size: 14px;
+}
+.direct-access .access-person {
+  font-size: 13px;
+  padding: 9px 0;
+  gap: 6px;
+}
+.direct-access .access-person:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.direct-access .access-person > span {
+  margin-right: auto;
+}
+.direct-access .access-person small {
+  font-size: 12px;
+  margin-top: 1px;
+}
+.direct-access select {
+  color: var(--mid);
+  background-color: var(--shade);
+  font-size: 13px;
+  border-radius: 4px;
+  padding: 6px;
+  min-height: 33px;
+}
+.inherited details {
+  margin-top: 8px;
+  color: var(--mid);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.inherited summary svg {
+  display: inline;
+  vertical-align: text-bottom;
+}
+.inherited details p {
+  padding: 5px 0 0 16px;
+}
+.copy-share {
+  margin-top: 19px;
+  padding-top: 17px;
+  border-top: 1px solid var(--hair);
+  color: var(--soft);
+  font-size: 12.5px;
+}
+.copy-share > span {
+  margin-right: auto;
+}
+.copy-share .secondary {
+  font-size: 13px;
+  padding-inline: 12px;
+}
+.manual-link {
+  display: block;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.manual-link input {
+  width: 100%;
+  padding: 8px;
+  margin-top: 4px;
+  border-radius: 4px;
+  border: 1px solid var(--hair);
+}
+.article-invitation {
+  padding-top: 8px;
+}
+.article-invitation .shared-by {
+  gap: 13px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.article-invitation .shared-by p {
+  margin: 0;
+}
+.article-invitation .invite-message {
+  background: var(--wash);
+  padding: 10px 14px;
+  border-radius: 5px;
+  white-space: pre-wrap;
+}
+.invite-landing {
+  margin: 8vh auto;
+  width: min(420px, 90%);
+}
+.invite-landing h1 {
+  font: 470 36px/1.1 var(--book);
+  letter-spacing: -0.04em;
+  margin-bottom: 18px;
+}
+@media (max-width: 970px) {
+  .compact span,
+  .margin-notes .share-highlight span {
+    display: none;
+  }
+  .story-links .share-button {
+    width: 30px;
+  }
+  .comment-by {
+    gap: 5px;
+  }
+  .margin-notes .comment-by time {
+    font-size: 11px;
+  }
+}
+@media (max-width: 780px) {
+  .story .library-meta {
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+  .story .story-people {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+  .story-links {
+    gap: clamp(6px, 3vw, 16px);
+  }
+  .back-row .share-article {
+    padding-inline: 10px;
+  }
+  .passage-by {
+    margin-top: 14px;
+  }
+}
+@media (max-width: 460px) {
+  .passage-by {
+    gap: 6px;
+  }
+  .passage-by .share-highlight {
+    width: 34px;
+  }
+  .share-highlight span,
+  .reading .back-row .flat span {
+    display: none;
+  }
+  .invite-fields,
+  .send-discussion {
+    grid-template-columns: 1fr;
+  }
+  .direct-access .access-person {
+    flex-wrap: wrap;
+    justify-content: start;
+  }
+  .direct-access .access-person > span {
+    flex-basis: 100%;
+  }
+  .direct-access .access-person .icon {
+    margin-left: auto;
+  }
+}
+@media (pointer: coarse) {
+  .comment-actions button,
+  .share-highlight {
+    min-width: 34px;
+    min-height: 34px;
+  }
+  .share-article {
+    min-height: 42px;
+  }
+}

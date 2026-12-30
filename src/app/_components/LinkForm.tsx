@@ -9,6 +9,10 @@ export function useRefreshLibrary() {
   return ({ deleted = false } = {}) =>
     Promise.all([
       utils.links.library.invalidate(),
+      utils.links.open.invalidate(
+        undefined,
+        deleted ? { refetchType: "none" } : undefined,
+      ),
       utils.links.getById.invalidate(
         undefined,
         deleted ? { refetchType: "none" } : undefined,
@@ -179,10 +183,12 @@ export function LinkForm({
           Couldn’t load collections. Retry
         </button>
       )}
-      {share && (
+      {(!!share || !!link?._count.invitations) && (
         <p className="muted">
-          People in shared collections can read the link, its highlights and the
-          entire discussion.
+          Invited readers can see the link, its highlights and the entire
+          discussion.
+          {!!link?._count.invitations &&
+            " Direct invitations stay in place when you change collections."}
         </p>
       )}
       <label>

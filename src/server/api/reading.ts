@@ -3,23 +3,30 @@ import type { Session } from "next-auth";
 import { z } from "zod";
 type Viewer = Session["user"];
 
-function invited(user: Viewer, write = false): Prisma.CollectionWhereInput {
-  if (!user.email) return { id: { in: [] } };
+export function readerEmail(user: Viewer) {
+  const email = user.email?.trim().toLowerCase();
+  return email?.length ? email : null;
+}
+
+// Collection and article invitations use the same rules. An absent email must
+// never turn into an omitted Prisma condition.
+function acceptedBy(user: Viewer, write = false) {
   return {
-    invitations: {
-      some: {
-        inviteeEmail: user.email,
-        acceptedAt: { not: null },
-        ...(write && { role: { in: ["COMMENT", "EDIT"] } }),
-      },
-    },
+    inviteeEmail: readerEmail(user) ?? { in: [] },
+    acceptedAt: { not: null },
+    ...(write && { role: { in: ["COMMENT", "EDIT"] } }),
   };
+}
+
+function invited(user: Viewer, write = false): Prisma.CollectionWhereInput {
+  return { invitations: { some: acceptedBy(user, write) } };
 }
 
 export function accessible(user: Viewer, write = false): Prisma.LinkWhereInput {
   return {
     OR: [
       { ownerId: user.id },
+      { invitations: { some: acceptedBy(user, write) } },
       { collections: { some: { collection: invited(user, write) } } },
     ],
   };
@@ -36,9 +43,21 @@ export function linkSelect(user: Viewer) {
     imageUrl: true,
     author: true,
     ownerId: true,
+    owner: { select: { name: true, image: true } },
     createdAt: true,
     archivedAt: true,
-    _count: { select: { comments: { where: { text: { not: "" } } } } },
+    _count: {
+      select: {
+        comments: { where: { text: { not: "" } } },
+        // Owners must see pending access before writing a note. Guests
+        // receive their own role below, never the size of the invite list.
+        invitations: { where: { link: { ownerId: user.id } } },
+      },
+    },
+    invitations: {
+      where: acceptedBy(user),
+      select: { role: true },
+    },
     tags: {
       where: { tag: { ownerId: user.id } },
       select: { tag: { select: { id: true, name: true } } },
@@ -52,13 +71,12 @@ export function linkSelect(user: Viewer) {
             name: true,
             visibility: true,
             _count: {
-              select: { invitations: { where: { acceptedAt: { not: null } } } },
+              select: {
+                invitations: { where: { collection: { ownerId: user.id } } },
+              },
             },
             invitations: {
-              where: {
-                inviteeEmail: user.email ?? { in: [] },
-                acceptedAt: { not: null },
-              },
+              where: acceptedBy(user),
               select: { role: true },
             },
           },
@@ -67,6 +85,11 @@ export function linkSelect(user: Viewer) {
     },
   } satisfies Prisma.LinkSelect;
 }
+
+export const highlightFilter = {
+  parentId: null,
+  OR: [{ quote: { not: null } }, { rangeSelector: { not: "" } }],
+} satisfies Prisma.CommentWhereInput;
 
 export const commentSelect = {
   id: true,
@@ -102,17 +125,25 @@ export function linkFilter(
   ];
   if (input.scope === "shared") {
     where.push({
-      collections: {
-        some: {
-          collection: {
-            OR: [
-              { ...own, visibility: "SHARED" },
-              { ...own, invitations: { some: { acceptedAt: { not: null } } } },
-              invited(user),
-            ],
+      OR: [
+        // A guest has already passed accessible() above, regardless of how
+        // they joined. Owners also see their pending shares here.
+        { ownerId: { not: user.id } },
+        { invitations: { some: {} } },
+        {
+          collections: {
+            some: {
+              collection: {
+                ...own,
+                OR: [
+                  { visibility: "SHARED" },
+                  { invitations: { some: { acceptedAt: { not: null } } } },
+                ],
+              },
+            },
           },
         },
-      },
+      ],
     });
   } else if (!highlights && input.scope !== "all") {
     where.push({

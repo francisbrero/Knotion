@@ -126,3 +126,25 @@ button:disabled {
   color: #a3301e;
   padding-bottom: 12px;
 }
+#discussions {
+  border-top: 1px solid #dedad0;
+  margin-top: 20px;
+  padding-top: 16px;
+}
+#discussions h2 {
+  font-size: 13px;
+  margin: 0;
+}
+#discussions a,
+#discussions small {
+  display: block;
+}
+#discussions a {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 540;
+}
+#discussions small {
+  font-weight: 400;
+  margin-top: 3px;
+}

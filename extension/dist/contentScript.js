@@ -1,4 +1,4 @@
-"use strict";(()=>{async function A(o){try{let e=await chrome.runtime.sendMessage(o);if(e.error==="login")return{login:!0};if(["changed","duplicate"].includes(e.error))return{error:"This link changed. Reopen Knotion to check who can see it."};if(e.error==="invalid")return{error:"Open a web page to save it."};if(!e.error)return e}catch{}return{error:"Couldn\u2019t reach Knotion. Check your connection and try again."}}var I="http://localhost:3000/dashboard";function D({id:o,focus:e}){return I+"/"+encodeURIComponent(o)+(e?"?focus="+encodeURIComponent(e):"")}function U(o,e,n){o.replaceChildren(new Option("No collection",""));for(let t of e){let i=t.name+(t.shared?" \xB7 Shared":" \xB7 Private");o.add(new Option(i,t.id))}o.onchange=()=>{let t=e.find(i=>i.id===o.value);n.textContent=t?.shared?"Shared with "+t.name:"Only you"},o.onchange()}function Y(o){let e=[];for(let n=o;n&&n!==document;n=n.parentNode){let t=1;for(let a=n.previousSibling;a;a=a.previousSibling)a.nodeName===n.nodeName&&t++;let i=n.nodeType===Node.TEXT_NODE?"text()":n.nodeName.toLowerCase();e.unshift(i+"["+t+"]")}return"/"+e.join("/")}function F(o){return{startContainer:Y(o.startContainer),startOffset:o.startOffset,endContainer:Y(o.endContainer),endOffset:o.endOffset}}function B(o){let e=o.replace(/^\/+/,"/").replaceAll("/#text[","/text()[");return/^(?:\/(?:[\w-]+|text\(\))\[\d+\])+$/.test(e)?document.evaluate(e,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue:null}function j(o,e){try{let i=JSON.parse(o),a=B(i.startContainer),s=B(i.endContainer);if(a&&s){let d=document.createRange();if(d.setStart(a,i.startOffset),d.setEnd(s,i.endOffset),!d.collapsed&&(!e||d.toString().trim()===e))return d}}catch{}if(!e||!document.body)return;let n=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),t;for(;n.nextNode();){let i=n.currentNode;if(i.parentElement?.closest("script,style,textarea,[contenteditable]"))continue;let a=i.nodeValue??"",s=a.indexOf(e);if(!(s<0)){if(t||a.lastIndexOf(e)!==s)return;t=document.createRange(),t.setStart(i,s),t.setEnd(i,s+e.length)}}return t}var q=`:host {
+"use strict";(()=>{async function z(o){try{let e=await chrome.runtime.sendMessage(o);if(e.error==="login")return{login:!0};if(["changed","duplicate"].includes(e.error))return{changed:!0,error:"This link changed. Reopen Knotion to check who can see it."};if(e.error==="invalid")return{error:"Open a web page to save it."};if(!e.error)return e}catch{}return{error:"Couldn\u2019t reach Knotion. Check your connection and try again."}}var B="http://localhost:3000/dashboard";function Y({id:o,focus:e}){return B+"/"+encodeURIComponent(o)+(e?"?focus="+encodeURIComponent(e):"")}function de(o,e,t){o.replaceChildren(new Option("No collection",""));for(let n of e){let i=n.name+(n.shared?" \xB7 Shared":" \xB7 Private");o.add(new Option(i,n.id))}o.onchange=()=>{let n=e.find(i=>i.id===o.value);t.textContent=n?.shared?"Shared with "+n.name:"Only you"},o.onchange()}function ce(o){let e=[];for(let t=o;t&&t!==document;t=t.parentNode){let n=1;for(let a=t.previousSibling;a;a=a.previousSibling)a.nodeName===t.nodeName&&n++;let i=t.nodeType===Node.TEXT_NODE?"text()":t.nodeName.toLowerCase();e.unshift(i+"["+n+"]")}return"/"+e.join("/")}function pe(o){return{startContainer:ce(o.startContainer),startOffset:o.startOffset,endContainer:ce(o.endContainer),endOffset:o.endOffset}}function ue(o){let e=o.replace(/^\/+/,"/").replaceAll("/#text[","/text()[");return/^(?:\/(?:[\w-]+|text\(\))\[\d+\])+$/.test(e)?document.evaluate(e,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue:null}function Ee(o,e){try{let t=JSON.parse(o),n=ue(t.startContainer),i=ue(t.endContainer);if(!n||!i)return;let a=document.createRange();if(a.setStart(n,t.startOffset),a.setEnd(i,t.endOffset),!a.collapsed&&(!e||a.toString().trim()===e))return a}catch{}}function Re(){let o=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),e=[],t="";for(;o.nextNode();){let n=o.currentNode;if(n.parentElement?.closest("script,style,noscript,textarea,[contenteditable],[hidden]")){t+="\0";continue}n.nodeValue&&(e.push({node:n,offset:t.length}),t+=n.nodeValue)}return{text:t,nodes:e}}function fe(){let o;return({rangeSelector:e,quote:t,rangeStart:n,rangeEnd:i})=>{if(e){let g=Ee(e,t);if(g)return g}if(!t||!document.body)return;o??=Re();let{text:a,nodes:l}=o,m=a.indexOf(t);if(m<0||a.lastIndexOf(t)!==m)return;let b=!e&&n!=null&&i!=null&&n>=0&&n<i&&i<=t.length,M=m+(b?n:0),h=m+(b?i:t.length),d=l.findLast(g=>g.offset<=M),y=l.findLast(g=>g.offset<h);if(!d||!y)return;let k=document.createRange();return k.setStart(d.node,M-d.offset),k.setEnd(y.node,h-y.offset),k}}var he=`:host {
   all: initial;
   color-scheme: light;
 }
@@ -71,6 +71,7 @@ form {
   padding: 21px 22px 22px;
 }
 h2,
+legend,
 label {
   font-size: 13px;
   font-weight: 600;
@@ -79,6 +80,43 @@ label {
 }
 label {
   margin-top: 18px;
+}
+fieldset {
+  padding: 0;
+  margin: 18px 0 0;
+  border: none;
+  min-width: 0;
+}
+fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #d9d5c8;
+  border-radius: 6px;
+  font-weight: 450;
+  margin-top: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+fieldset label:has(:checked) {
+  background: #f7ede2;
+  border-color: #c66c4c;
+}
+fieldset label:has(:disabled) {
+  color: #706e63;
+  cursor: default;
+}
+fieldset input,
+.review input {
+  accent-color: #ad4123;
+  margin: 0;
+  flex-shrink: 0;
+}
+.review {
+  display: flex;
+  gap: 8px;
+  color: #953721;
+  cursor: pointer;
 }
 blockquote {
   margin: 14px 0 8px;
@@ -212,6 +250,72 @@ a {
   overflow: hidden;
   pointer-events: none;
 }
+.tooltip strong {
+  color: #a33720;
+  font-weight: 580;
+}
+.thread-status {
+  margin-top: 16px;
+}
+.thread {
+  max-height: 26vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.byline,
+.reply-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin-top: 14px;
+}
+.byline a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: inherit;
+}
+.byline a:hover,
+.byline button:hover {
+  text-decoration: underline;
+}
+.byline span,
+.reply-target span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: #686458;
+}
+.byline button {
+  flex-shrink: 0;
+  margin-left: auto;
+  background: none;
+  color: #a33720;
+  min-height: 24px;
+  padding: 0 3px;
+}
+.thread:not(.can-reply) .byline button {
+  display: none;
+}
+.reply-target {
+  padding-left: 9px;
+  border-radius: 5px;
+  background: #f1eee4;
+}
+.reply-target .close {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.reply-target:not([hidden]) + label {
+  margin-top: 8px;
+}
+.thread p,
+.tooltip p {
+  color: #484537;
+  font-size: 14px;
+  margin-top: 3px;
+}
 @media (max-width: 480px) {
   .panel,
   .panel.left {
@@ -230,4 +334,4 @@ a {
     font-size: 16px;
   }
 }
-`;var g=document.createElement("div"),m=g.attachShadow({mode:"closed"}),J=new CSSStyleSheet;J.replaceSync(q);m.adoptedStyleSheets=[J];g.style.setProperty("all","initial","important");g.style.setProperty("display","contents","important");var x=new Map,C=location.href,v,h,E,u,V=!1;function r(o,e,n,t){let i=document.createElement(o);return t&&(i.className=t),n&&(i.textContent=n),e.appendChild(i),i}function T(){if(g.isConnected||document.documentElement.appendChild(g),!V){V=!0;for(let[o,e]of[["KnotionSans","dm-sans"],["KnotionSerif","newsreader"]]){let n=chrome.runtime.getURL("fonts/"+e+".woff2"),t=new FontFace(o,"url("+n+")",{weight:"200 800"});document.fonts.add(t),t.load().catch(()=>{})}}}function $(o,e,n,t){let i=r("a",o,e,t);return i.href=n,i.target="_blank",i.rel="noreferrer noopener",i}function Q(o,e){T(),m.querySelector(".toast")?.remove();let n=r("div",m,o,"toast");n.setAttribute("role","status"),e&&$(n,"View in Knotion \u2197",e),setTimeout(()=>n.remove(),5e3)}function P(){"highlights"in CSS&&CSS.highlights.set("knotion-passages",new Highlight(...x.keys()))}function w(){E=void 0,h?.remove(),h=void 0,v?.remove(),v=void 0,u?.remove(),"highlights"in CSS&&CSS.highlights.delete("knotion-selection")}async function ne(o){w(),T();let e=o,n=C,t=r("aside",m,"","panel");h=t,t.setAttribute("role","dialog"),t.setAttribute("aria-label","Save a highlight to Knotion");let i=r("header",t),a=r("div",i,"","brand"),s=r("img",a);s.alt="",s.src=chrome.runtime.getURL("icons/icon48.png"),a.append("Knotion");let d=r("button",i,"\xD7","close");d.setAttribute("aria-label","Close"),d.onclick=w;let c=r("form",t);r("h2",c,"Highlight");let K=r("blockquote",c);r("p",c,"Select a different phrase on the page to change the highlight.");let ee=r("label",c,"Add a note"),f=r("textarea",ee);f.maxLength=1e4,f.rows=2,f.placeholder="What stood out?";let M=r("label",c,"Collection"),k=r("select",M);M.hidden=!0;let y=r("p",c);y.setAttribute("role","alert"),y.hidden=!0;let z=r("footer",c),R=r("small",z,"Checking your library\u2026"),p=r("button",z,"Save highlight");p.disabled=!0;let O=!1,H,_=l=>{y.hidden=!1,y.textContent=l};E=l=>{if(O)return;e=l,K.textContent=l.toString().trim();let S=l.getBoundingClientRect();t.classList.toggle("left",S.left+S.width/2>window.innerWidth*.58),"highlights"in CSS&&CSS.highlights.set("knotion-selection",new Highlight(l))},E(e),window.getSelection()?.removeAllRanges(),f.focus({preventScroll:!0});function W(){R.textContent="Sign in, then reopen the highlight.",p.hidden=!0,$(z,"Sign in \u2197",I,"action")}let b=await A({type:"prepare",url:n});if(h===t){if(b.login)return W();if(b.error){R.textContent="",_(b.error);return}if(H=b.data.id,H){let l=b.data.shared;R.textContent=l.length?"Shared with "+l.join(", "):"Only you",X(n)}else M.hidden=!1,U(k,b.data.choices,R);p.disabled=!1,c.onsubmit=async l=>{if(l.preventDefault(),O)return;if(location.href!==n||e.toString().trim()!==K.textContent){_("This page changed. Select the passage again.");return}O=f.disabled=k.disabled=p.disabled=!0,y.hidden=!0,p.textContent="Saving\u2026";let S=f.value.trim(),L=await A({type:"highlight",url:n,title:document.title,quote:K.textContent,text:S,range:F(e),collectionId:k.value||null,linkId:H});if(O=f.disabled=k.disabled=p.disabled=!1,p.textContent="Save highlight",L.login)return W();if(L.error)return _(L.error);h===t&&w(),location.href===n&&(x.set(e,S),P(),Q("Highlight saved",D(L.data)))}}}function Z(o,e,n){let t=Math.min(n,innerHeight-o.offsetHeight-8);o.style.left=Math.max(8,Math.min(e,innerWidth-o.offsetWidth-8))+"px",o.style.top=Math.max(8,t)+"px"}function G(o){if(!o.isTrusted||o.target===g)return;v?.remove();let e=window.getSelection();if(!e?.rangeCount||e.isCollapsed||document.activeElement?.matches("textarea,input,select,[contenteditable]"))return;let n=e.getRangeAt(0).cloneRange();if(n.commonAncestorContainer.getRootNode()!==document||n.startContainer.parentElement?.closest("textarea,input,select,[contenteditable]")||!n.toString().trim())return;if(n.toString().length>2e4){Q("Choose a passage shorter than 20,000 characters.");return}if(E)return E(n);let t=n.getBoundingClientRect();T();let i=r("button",m,"Highlight","tool");v=i;let a=o instanceof MouseEvent?o.clientX:t.left;Z(i,a-i.offsetWidth/2,t.top>54?t.top-48:t.bottom+8),i.onmousedown=s=>s.preventDefault(),i.onclick=()=>void ne(n),o instanceof KeyboardEvent&&i.focus({preventScroll:!0})}async function X(o){let e=await A({type:"restore",url:o});if(!(location.href!==o||!e.data)){for(let n of e.data){let t=j(n.rangeSelector,n.quote);t&&!Array.from(x.keys()).some(i=>i.startContainer===t.startContainer&&i.startOffset===t.startOffset&&i.endContainer===t.endContainer&&i.endOffset===t.endOffset)&&x.set(t,n.text)}P()}}function N(){location.href!==C&&(C=location.href,w(),x.clear(),P(),X(C))}if(location.origin!=="http://localhost:3000"){document.addEventListener("mouseup",e=>{N(),G(e)}),document.addEventListener("keyup",e=>{e.key==="Escape"&&w(),e.key==="Shift"&&!h&&G(e)}),m.addEventListener("keydown",e=>{e.key==="Escape"&&w(),e.stopPropagation()}),document.addEventListener("mousedown",e=>{e.target!==g&&v?.remove()}),window.addEventListener("scroll",()=>{v?.remove(),u?.remove()},!0);let o;document.addEventListener("mousemove",e=>{if(!(!x.size||h)){for(let[n,t]of x)if(t&&Array.from(n.getClientRects()).some(i=>e.clientX>=i.left&&e.clientX<=i.right&&e.clientY>=i.top&&e.clientY<=i.bottom)){if(o===n&&u?.isConnected)return;o=n,u?.remove(),T(),u=r("div",m,t,"tooltip"),Z(u,e.clientX+10,e.clientY+18);return}u?.remove()}}),window.addEventListener("popstate",N),window.addEventListener("hashchange",N),window.navigation?.addEventListener("navigatesuccess",N),X(C)}})();
+`;var H=document.createElement("div"),D=H.attachShadow({mode:"closed"}),ye=new CSSStyleSheet;ye.replaceSync(he);D.adoptedStyleSheets=[ye];H.style.setProperty("all","initial","important");H.style.setProperty("display","contents","important");var T=new Map,P=location.href,W,S,ve,U,L,ge=!1;function r(o,e,t,n){let i=document.createElement(o);return n&&(i.className=n),t&&(i.textContent=t),e.appendChild(i),i}function J(){if(H.isConnected||document.documentElement.appendChild(H),!ge){ge=!0;for(let[o,e]of[["KnotionSans","dm-sans"],["KnotionSerif","newsreader"]]){let t=chrome.runtime.getURL("fonts/"+e+".woff2"),n=new FontFace(o,"url("+t+")",{weight:"200 800"});document.fonts.add(n),n.load().catch(()=>{})}}}function j(o,e,t,n){let i=r("a",o,e,n);return i.href=t,i.target="_blank",i.rel="noreferrer noopener",i}function G(o,e){J(),D.querySelector(".toast")?.remove();let t=r("div",D,o,"toast");t.setAttribute("role","status"),e&&j(t,"View in Knotion \u2197",e),setTimeout(()=>t.remove(),5e3)}function re(){"highlights"in CSS&&CSS.highlights.set("knotion-passages",new Highlight(...T.keys()))}function O(){window.clearInterval(ve),U=void 0,S?.remove(),S=void 0,W?.remove(),W=void 0,L?.remove(),"highlights"in CSS&&CSS.highlights.delete("knotion-selection")}function we(o){O(),J();let e=r("aside",D,"","panel");S=e,e.setAttribute("role","dialog"),e.setAttribute("aria-label",o);let t=r("header",e),n=r("div",t,"","brand"),i=r("img",n);i.alt="",i.src=chrome.runtime.getURL("icons/icon48.png"),n.append("Knotion");let a=r("button",t,"\xD7","close");return a.setAttribute("aria-label","Close"),a.onclick=O,e}function ie(o,e,t,n){let i=r("label",o),a=r("input",i);return a.name="destination",a.type="radio",a.checked=t,a.onchange=()=>{a.checked&&n()},r("span",i,e),a}async function Te(o){let e=o,t=P,n=we("Save a highlight to Knotion"),i=r("form",n);r("h2",i,"Highlight");let a=r("blockquote",i);r("p",i,"Select a different phrase on the page to change the highlight.");let l=r("label",i,"Add a note"),m=r("textarea",l);m.maxLength=1e4,m.rows=2,m.placeholder="What stood out?";let b=r("fieldset",i);r("legend",b,"Save to"),b.hidden=!0;let M=r("label",i,"Collection"),h=r("select",M);M.hidden=!0;let d=r("p",i);d.setAttribute("role","alert"),d.hidden=!0;let y=r("footer",i),k=r("small",y,"Checking your library\u2026"),g=r("button",y,"Save highlight");g.disabled=!0;let A=!1,v,p=c=>{d.hidden=!1,d.textContent=c};U=c=>{if(A)return;e=c,a.textContent=c.toString().trim();let x=c.getBoundingClientRect();n.classList.toggle("left",x.left+x.width/2>window.innerWidth*.58),"highlights"in CSS&&CSS.highlights.set("knotion-selection",new Highlight(c))},U(e),window.getSelection()?.removeAllRanges(),m.focus({preventScroll:!0});function N(){k.textContent="Sign in, then reopen the highlight.",g.hidden=!0,j(y,"Sign in \u2197",B,"action")}let I=await z({type:"prepare",url:t});if(S!==n)return;if(I.login)return N();if(I.error){k.textContent="",p(I.error);return}let{personal:C,discussions:X,choices:K}=I.data;(C||X.length)&&_(t),C||de(h,K,k);let f=c=>{v=c,M.hidden=!!v,v?k.textContent=v.audience:h.dispatchEvent(new Event("change"))};if(X.length){b.hidden=!1,ie(b,"My library",!0,()=>f(C));for(let c of X){let x=ie(b,"Shared by "+(c.owner??"a reader")+(c.canComment?"":" \xB7 View only"),!1,()=>f(c));x.disabled=!c.canComment}}f(C),g.disabled=!1,i.onsubmit=async c=>{if(c.preventDefault(),A)return;if(location.href!==t||e.toString().trim()!==a.textContent){p("This page changed. Select the passage again.");return}A=m.disabled=h.disabled=b.disabled=g.disabled=!0,d.hidden=!0,g.textContent="Saving\u2026";let x=m.value.trim(),q=pe(e),E=await z({type:"highlight",url:t,title:document.title,quote:a.textContent,text:x,range:q,collectionId:!v&&h.value?h.value:null,linkId:v?.id,shared:v?.shared??!!K.find(V=>V.id===h.value)?.shared});if(A=m.disabled=h.disabled=b.disabled=g.disabled=!1,g.textContent="Save highlight",E.login)return N();if(E.error)return p(E.error);S===n&&O(),location.href===t&&(T.set(e,{text:x,quote:a.textContent,id:E.data.focus,linkId:E.data.id,author:E.data.author,owner:v&&v!==C?v.owner??"a reader":null}),re(),G("Highlight saved",Y(E.data)))}}async function Se(o,e=0,t=new Map){let n=o[e];if(!n)return;let i=P,a=we("Highlight discussion"),l=r("form",a),m={linkId:n.linkId,focus:n.id,url:i};if(r("h2",l,"Highlight discussion"),o.length>1){let s=r("fieldset",l);r("legend",s,"Overlapping highlights ("+o.length+")"),o.forEach((u,w)=>ie(s,(u.owner?"Shared by "+u.owner:"My library")+" \xB7 "+(u.text||u.quote||"Highlight").slice(0,60),w===e,()=>void Se(o,w,t)))}r("blockquote",l,n.quote??"Saved selection");let b=j(l,"Open discussion in Knotion \u2197",Y({id:n.linkId,focus:n.id})),M=l.querySelector("input:checked");M?M.focus():b.focus({preventScroll:!0});let h=r("p",l,"Loading discussion\u2026","thread-status");h.setAttribute("role","status");let d=r("div",l,"","thread");d.setAttribute("role","log");let y=r("div",l,"","reply-target");y.hidden=!0;let k=r("span",y),g=r("button",y,"\xD7","close");g.type="button",g.setAttribute("aria-label","Reply to the highlight instead");let A=r("label",l),v=r("span",A,"Reply to this highlight"),p=r("textarea",A);p.maxLength=1e4,p.rows=2,p.placeholder="Write a reply\u2026",p.value=t.get(n.id)?.text??"";let N=r("label",l,"","review"),I=r("input",N);I.type="checkbox",N.append(" This article is now shared. Allow invited readers to see this draft.");let C=r("footer",l),X=r("small",C),K=r("button",C,"Send reply");K.disabled=A.hidden=C.hidden=N.hidden=!0;let f,c=t.get(n.id)?.parentId,x=!1,q=()=>{if(!f)return;let s=f.shared&&t.get(n.id)?.startedPrivate;s||(I.checked=!1),N.hidden=!s||!f.canComment,A.hidden=C.hidden=!f.canComment&&!p.value,K.disabled=x||!f.canComment||!p.value.trim()||!!s&&!I.checked,X.textContent=f.canComment?f.audience:"You have view-only access."};I.onchange=q;let E=()=>{f&&(p.value?t.set(n.id,{text:p.value,parentId:c,startedPrivate:!f.shared||!!t.get(n.id)?.startedPrivate}):t.delete(n.id),q())};p.oninput=E;function V(){let s=f?.comments.find(u=>u.id===c);y.hidden=!s,v.textContent=s?"Your reply":"Reply to this highlight",k.textContent=s?"Replying to "+(s.name??"Reader")+" \xB7 "+s.text:""}function ae(s){x||(c=s,V(),E(),p.focus())}g.onclick=()=>ae(),p.onkeydown=s=>{s.key==="Enter"&&(s.metaKey||s.ctrlKey)&&(s.preventDefault(),l.requestSubmit())};let $=!1;async function Q(){if($||x||i!==location.href)return;$=!0;let s=await z({type:"thread",...m});if($=!1,S!==a||i!==location.href||x)return;if(s.login||s.changed){O(),G(s.error??"Sign in to Knotion to view this discussion.",B),_(i);return}if(s.error){h.hidden=!1,h.textContent=s.error;return}let u=s.data;d.classList.toggle("can-reply",u.canComment&&u.shared);let w=f?.comments??[],Z=w.every((ee,te)=>ee.id===u.comments[te]?.id);if(!Z||w.length!==u.comments.length){let ee=!f||d.scrollHeight-d.clientHeight-d.scrollTop<12;Z||d.replaceChildren();let te=new Map(u.comments.map(R=>[R.id,R]));for(let R of u.comments.slice(Z?w.length:0)){let ne=r("div",d,"","byline"),se=R.name??"Reader",Ce=j(ne,se+" \u2197",Y({id:m.linkId,focus:R.id}));Ce.title="Open this comment in Knotion";let le=R.parentId&&R.parentId!==m.focus&&te.get(R.parentId);le&&r("span",ne,"to "+(le.name??"Reader"));let oe=r("button",ne,"Reply");oe.type="button",oe.setAttribute("aria-label","Reply to "+se),oe.onclick=()=>ae(R.id),r("p",d,R.text)}ee&&(d.scrollTop=d.scrollHeight)}f=u,V(),h.hidden=u.canComment||!!p.value,h.textContent="You have view-only access.",q()}ve=window.setInterval(()=>{document.visibilityState==="visible"&&Q()},15e3),await Q(),l.onsubmit=async s=>{if(s.preventDefault(),K.disabled||!f||i!==location.href)return;x=K.disabled=p.disabled=!0;let u=l.querySelector("fieldset");u&&(u.disabled=!0),K.textContent="Sending\u2026";let w=await z({type:"reply",text:p.value.trim(),parentId:c,shared:f.shared,...m});if(!(S!==a||i!==location.href)){if(w.login||w.error){h.hidden=!1,h.textContent=w.error??"Sign in to Knotion to reply.",x=p.disabled=!1,u&&(u.disabled=!1),K.textContent="Send reply",q(),w.changed&&Q();return}O(),G("Reply sent",Y(w.data))}}}function me(o,e){return Array.from(o.getClientRects()).some(t=>e.clientX>=t.left&&e.clientX<=t.right&&e.clientY>=t.top&&e.clientY<=t.bottom)}function ke(o,e,t){let n=Math.min(t,innerHeight-o.offsetHeight-8);o.style.left=Math.max(8,Math.min(e,innerWidth-o.offsetWidth-8))+"px",o.style.top=Math.max(8,n)+"px"}function xe(o){if(!o.isTrusted||o.target===H)return;W?.remove();let e=window.getSelection();if(!e?.rangeCount||e.isCollapsed||document.activeElement?.matches("textarea,input,select,[contenteditable]"))return;let t=e.getRangeAt(0).cloneRange();if(t.commonAncestorContainer.getRootNode()!==document||t.startContainer.parentElement?.closest("textarea,input,select,[contenteditable]")||!t.toString().trim())return;if(t.toString().length>2e4){G("Choose a passage shorter than 20,000 characters.");return}if(U)return U(t);let n=t.getBoundingClientRect();J();let i=r("button",D,"Highlight","tool");W=i;let a=o instanceof MouseEvent?o.clientX:n.left;ke(i,a-i.offsetWidth/2,n.top>54?n.top-48:n.bottom+8),i.onmousedown=l=>l.preventDefault(),i.onclick=()=>void Te(t),o instanceof KeyboardEvent&&i.focus({preventScroll:!0})}var be=0;async function _(o){let e=++be,t=await z({type:"restore",url:o});if(location.href!==o||e!==be||!t.data&&!t.login)return;T.clear(),L?.remove();let n=fe();for(let i of t.data??[]){let a=n(i);a&&T.set(a,{...i,quote:a.toString().trim()})}re()}function F(){location.href!==P&&(P=location.href,O(),T.clear(),re(),_(P))}if(location.origin==="http://localhost:3000"){let o=e=>{if(!e.isTrusted||e.button>1||!(e.target instanceof Element))return;let t=e.target.closest("a[data-knotion-original]");t&&z({type:"original",url:t.href})};document.addEventListener("click",o,!0),document.addEventListener("auxclick",o,!0)}else{chrome.runtime.onMessage.addListener((e,t)=>{t.id===chrome.runtime.id&&e.type==="show-highlights"&&e.url===location.href&&(F(),_(P))}),window.addEventListener("focus",()=>{T.size&&!S&&_(location.href)}),document.addEventListener("mouseup",e=>{F(),xe(e)}),document.addEventListener("keyup",e=>{e.key==="Escape"&&O(),e.key==="Shift"&&!S&&xe(e)});for(let e of["keydown","keyup","keypress","beforeinput","input"])D.addEventListener(e,t=>{e==="keydown"&&t.key==="Escape"&&O(),t.stopPropagation()});document.addEventListener("mousedown",e=>{e.target!==H&&W?.remove()}),window.addEventListener("scroll",()=>{W?.remove(),L?.remove()},!0);let o;document.addEventListener("click",e=>{if(!e.isTrusted||!T.size||S||e.target===H||!window.getSelection()?.isCollapsed||e.defaultPrevented||e.target instanceof Element&&e.target.closest("a,button,input,textarea,select,[contenteditable],[role=button]"))return;let t=[...T].filter(([n])=>me(n,e)).map(([,n])=>n);t.length&&Se(t)}),document.addEventListener("mousemove",e=>{if(!(!T.size||S)){for(let[t,n]of T)if(me(t,e)){if(o===t&&L?.isConnected)return;o=t,L?.remove(),J(),L=r("div",D,void 0,"tooltip");let i=(n.author.name??"Reader")+" \xB7 Click to discuss";r("strong",L,i),n.text&&r("p",L,n.text),ke(L,e.clientX+10,e.clientY+18);return}L?.remove()}}),window.addEventListener("popstate",F),window.addEventListener("hashchange",F),window.navigation?.addEventListener("navigatesuccess",F),_(P)}})();

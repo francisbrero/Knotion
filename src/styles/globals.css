@@ -4,6 +4,7 @@
 @import "./discussion.css";
 @import "./inbox.css";
 @import "./forms.css";
+@import "./sharing.css";
 
 @font-face {
   font-family: "DM Sans";

@@ -1,11 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isToday } from "date-fns";
 import { ArrowLeft, CheckCheck, Mail, MailOpen } from "lucide-react";
 import { api, type RouterOutputs } from "~/trpc/react";
-import { useDiscussionUpdates } from "~/lib/pusher";
 import {
   articlePath,
   Avatar,
@@ -24,6 +23,7 @@ import {
   Passage,
 } from "../_components/Discussion";
 import { useReader, useReadingPosition } from "../_components/reading-context";
+import { ArticleInvitation } from "../_components/Share";
 
 type Message = RouterOutputs["notifications"]["list"]["notifications"][number];
 type Incoming = RouterOutputs["collections"]["incoming"];
@@ -62,21 +62,28 @@ export default function Inbox() {
     { getNextPageParam: (page) => page.nextCursor },
   );
   const incoming = api.collections.incoming.useQuery();
+  const articles = api.sharing.incoming.useQuery();
   const pending = incoming.data?.filter((i) => !i.acceptedAt) ?? [];
+  const invitations = pending.length + (articles.data?.length ?? 0);
   const unread = api.notifications.count.useQuery().data?.count ?? 0;
   const messages = list.data?.pages.flatMap((page) => page.notifications) ?? [];
+  // New activity can reorder the list while the reader is typing in the
+  // desktop preview. Keep the open conversation without marking it read.
+  const [preview, setPreview] = useState("");
   const chosen = selected
     ? messages.find((n) => n.id === selected)
     : compact
       ? undefined
-      : messages[0];
+      : (messages.find((n) => n.id === preview) ?? messages[0]);
+  const previewId = !selected ? chosen?.id : undefined;
+  useEffect(() => setPreview(previewId ?? ""), [previewId]);
   const lookup = api.notifications.get.useQuery(
     { id: selected },
     { enabled: !!selected && !chosen, retry: false },
   );
   const active =
     chosen ?? (selected && !lookup.isError ? lookup.data : undefined);
-  const linkId = active?.comment?.link.id;
+  const linkId = active?.comment?.link.id ?? active?.article?.id;
   // Keep a selected thread visible after reading it clears its unread dot.
   // The filter stays unchanged, preserving previously loaded pages.
   if (!chosen && active) {
@@ -149,6 +156,10 @@ export default function Inbox() {
         <ul>
           {items.map((n) => {
             const c = n.comment;
+            const shared =
+              n.type === "DISCUSSION_SHARED" || n.type === "ARTICLE_SHARED";
+            const actor = shared ? n.sender : c?.author;
+            const source = c?.link ?? n.article;
             const current = active?.id === n.id;
             return (
               <li key={n.id}>
@@ -179,32 +190,36 @@ export default function Inbox() {
                     if (!compact) next?.click();
                   }}
                 >
-                  {c ? (
-                    <Avatar person={c.author} size={33} />
+                  {actor ? (
+                    <Avatar person={actor} size={33} />
                   ) : (
                     <Mail size={24} />
                   )}
                   <span className="mail-text">
                     <span className="mail-by">
-                      <strong>{c?.author.name ?? "Knotion"}</strong>
-                      {c &&
-                        (c.quote
-                          ? "highlighted"
-                          : n.type === "COMMENT_REPLY"
-                            ? "replied"
-                            : "commented")}
+                      <strong>{actor?.name ?? "Knotion"}</strong>
+                      {source &&
+                        (shared
+                          ? "shared"
+                          : c?.quote
+                            ? "highlighted"
+                            : n.type === "COMMENT_REPLY"
+                              ? "replied"
+                              : "commented")}
                       <span className="mail-time">
                         <When date={n.createdAt} />
                         {!n.isRead && <span className="sr-only">Unread</span>}
                       </span>
                     </span>
                     <span className="subject">
-                      {c ? title(c.link) : "Discussion unavailable"}
+                      {source ? title(source) : "Discussion unavailable"}
                     </span>
                     <span className="snippet">
-                      {c
-                        ? c.text || c.quote
-                        : "The link was removed or access changed."}
+                      {n.article
+                        ? (n.article.description ?? host(n.article))
+                        : c
+                          ? c.text || c.quote
+                          : "The link was removed or access changed."}
                     </span>
                   </span>
                 </Link>
@@ -247,7 +262,7 @@ export default function Inbox() {
     </button>
   );
   const opened = compact && !!selected;
-  const showList = messages.length > 0 || !!pending.length || !!selected;
+  const showList = messages.length > 0 || invitations > 0 || !!selected;
   return (
     <main
       className={`page mailbox ${opened ? "opened" : ""}`}
@@ -271,7 +286,8 @@ export default function Inbox() {
               aria-current={unreadOnly ? "page" : undefined}
               scroll={false}
             >
-              Unread{unread > 0 && <span>{unread}</span>}
+              Unread
+              {unread + invitations > 0 && <span>{unread + invitations}</span>}
             </Link>
           </nav>
           {unread > 0 && (
@@ -288,13 +304,13 @@ export default function Inbox() {
         {list.isError && !list.data ? (
           <Failure retry={() => void list.refetch()} />
         ) : !showList ? (
-          list.isLoading ? (
+          list.isLoading || articles.isLoading || incoming.isLoading ? (
             <Loading label="Loading Inbox…" />
           ) : (
             <div className="empty">
               <CheckCheck size={32} />
               <h2>You’re all caught up</h2>
-              <p>New comments and replies will appear here.</p>
+              <p>Invitations, highlights and replies will appear here.</p>
               {unreadOnly && (
                 <Link href="/inbox" className="secondary">
                   View all messages
@@ -305,6 +321,14 @@ export default function Inbox() {
         ) : (
           <div className="mail-columns">
             <aside ref={column} className="messages" aria-label="Conversations">
+              {!!articles.data?.length && (
+                <section className="mail-group">
+                  <h2>Article invitations</h2>
+                  {articles.data.map((item) => (
+                    <ArticleInvitation item={item} key={item.id} />
+                  ))}
+                </section>
+              )}
               {!!pending.length && <Invitations items={pending} />}
               {group(
                 "Today",
@@ -337,7 +361,8 @@ export default function Inbox() {
                 {active && linkId ? (
                   <MailThread
                     linkId={linkId}
-                    target={active.entityId}
+                    target={active.comment?.id}
+                    sender={active.sender}
                     back={url(unreadOnly, active.id)}
                     toggle={compact ? null : toggle}
                     compact={compact}
@@ -358,9 +383,9 @@ export default function Inbox() {
             )}
             {!active && !selected && !compact && (
               <div className="empty">
-                <h2>Collection invitations</h2>
+                <h2>Read together</h2>
                 <p>
-                  Accept an invitation to read and discuss the shared links.
+                  Accept an invitation to open a shared article or collection.
                 </p>
               </div>
             )}
@@ -374,13 +399,15 @@ export default function Inbox() {
 function MailThread({
   linkId,
   target,
+  sender,
   back,
   toggle,
   compact,
   markRead,
 }: {
   linkId: string;
-  target: string;
+  target?: string;
+  sender: Message["sender"];
   back: string;
   toggle: React.ReactNode;
   compact: boolean;
@@ -391,16 +418,16 @@ function MailThread({
   const { positions } = useReader();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const item = record.data;
-  const group = conversations(notes.data ?? []).find(
+  const groups = conversations(notes.data ?? []);
+  const group = groups.find(
     (g) => g.root.id === target || g.replies.some((n) => n.id === target),
   );
-  const ready = !!group && !!item;
-  useDiscussionUpdates(item ? [linkId] : []);
+  const ready = !!item && (target ? !!group : notes.isSuccess);
   useEffect(() => {
     if (!ready) return;
     const el = titleRef.current?.closest<HTMLElement>(".mail-detail");
     if (!el) return;
-    const key = "thread:" + target;
+    const key = "thread:" + (target ?? linkId);
     const scroller = compact ? (document.getElementById("reading") ?? el) : el;
     const previous = positions.get(key);
     if (previous !== undefined) scroller.scrollTop = previous;
@@ -408,10 +435,10 @@ function MailThread({
     const remember = () => positions.set(key, scroller.scrollTop);
     scroller.addEventListener("scroll", remember);
     return () => scroller.removeEventListener("scroll", remember);
-  }, [ready, target, positions, compact]);
+  }, [ready, target, linkId, positions, compact]);
   if (notes.isLoading || record.isLoading)
     return <Loading label="Loading discussion…" />;
-  if (!item || !group || notes.isError || record.isError)
+  if (!item || (!group && target) || notes.isError || record.isError)
     return (
       <Failure
         retry={() => {
@@ -423,8 +450,16 @@ function MailThread({
       </Failure>
     );
   const Heading = compact ? "h1" : "h2";
+  const passages = groups.filter(({ root }) => isPassage(root));
   return (
     <>
+      {sender && (
+        <div className="shared-by forwarded">
+          <Avatar person={sender} size={24} />
+          {sender.name ?? "A reader"} shared this{" "}
+          {target ? "discussion" : "article"} with you
+        </div>
+      )}
       <div className="mail-source">
         <Cover item={item} />
         <div>
@@ -441,14 +476,42 @@ function MailThread({
         </div>
         <Original item={item} />
       </div>
-      {isPassage(group.root) && (
+      {!group && (
+        <div className="mail-article">
+          {item.description && <p>{item.description}</p>}
+          {passages.slice(0, 3).map(({ root }) => (
+            <Link
+              key={root.id}
+              className="mail-passage"
+              href={articlePath(item.id, back, root.id)}
+              onClick={markRead}
+            >
+              {root.quote
+                ? "“" + root.quote + "”"
+                : root.text || "Saved highlight"}
+            </Link>
+          ))}
+          <Link
+            className="secondary"
+            href={articlePath(item.id, back)}
+            onClick={markRead}
+          >
+            Open article
+            {passages.length > 0 &&
+              " · " +
+                passages.length +
+                (passages.length === 1 ? " highlight" : " highlights")}
+          </Link>
+        </div>
+      )}
+      {group && isPassage(group.root) && (
         <Passage entry={group.root} link={item} preview />
       )}
       <Discussion
         link={item}
-        groups={[group]}
+        groups={group ? [group] : groups.filter(({ root }) => !isPassage(root))}
         target={target}
-        heading="Discussion"
+        heading={group ? "Discussion" : "Article discussion"}
         action={toggle}
         onSent={markRead}
       />
@@ -479,7 +542,7 @@ function Invitations({ items }: { items: Incoming }) {
   });
   return (
     <section className="mail-group">
-      <h2>Invitations</h2>
+      <h2>Collection invitations</h2>
       {items.map((n) => (
         <div className="invitation" key={n.id}>
           <p>

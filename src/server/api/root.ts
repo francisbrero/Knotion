@@ -4,6 +4,7 @@ import { tagsRouter } from "./routers/tags";
 import { collectionsRouter } from "./routers/collections";
 import { commentRouter } from "./routers/comment";
 import { notificationsRouter } from "./routers/notifications";
+import { sharingRouter } from "./routers/sharing";
 
 /**
  * This is the primary router for your server.
@@ -16,6 +17,7 @@ export const appRouter = createTRPCRouter({
   collections: collectionsRouter,
   comment: commentRouter,
   notifications: notificationsRouter,
+  sharing: sharingRouter,
 });
 
 // export type definition of API

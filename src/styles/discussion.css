@@ -82,21 +82,47 @@
   background: var(--shade);
   box-shadow: 0 0 0 8px var(--shade);
 }
-.reply-to {
+.comment-actions {
+  display: flex;
   align-self: center;
   margin: -6px 0 -5px auto;
+}
+.reply-to,
+.share-comment {
   min-width: 30px;
   min-height: 28px;
   border-radius: 4px;
 }
 @media (hover: hover) {
-  .comment:not(:hover, :focus-within) .reply-to {
+  .comment:not(:hover, :focus-within) .comment-actions {
     opacity: 0;
   }
 }
-.reply-to:hover {
+.reply-to:hover,
+.share-comment:hover {
   color: var(--accent);
   background: var(--wash);
+}
+.parent-link {
+  display: flex;
+  max-width: 100%;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--soft);
+  text-align: left;
+}
+.parent-link span,
+.replying span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.parent-link:hover {
+  color: var(--accent);
+}
+.comment:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
 }
 .replying {
   overflow-wrap: anywhere;

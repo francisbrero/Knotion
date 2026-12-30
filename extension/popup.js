@@ -55,10 +55,35 @@ async function init() {
   $("#host").textContent = new URL(url).hostname;
   const result = await request({ type: "prepare", url });
   if (!ready(result)) return;
-  if (result.data.id) {
-    success(result.data, false);
+  const { personal, discussions } = result.data;
+  if (personal || discussions.length) {
+    // Refresh marks in an already-open tab after the reader opts in here.
+    void chrome.tabs
+      .sendMessage(tab.id, { type: "show-highlights", url })
+      .catch(() => {});
+  }
+  const section = $("#discussions");
+  for (const item of discussions) {
+    const open = document.createElement("a");
+    open.href = article(item);
+    open.target = "_blank";
+    open.rel = "noreferrer";
+    open.textContent = (item.owner ?? "A reader") + " ↗";
+    const info = document.createElement("small");
+    info.textContent =
+      (item.canComment ? "Can comment" : "View only") +
+      " · " +
+      item.commentCount +
+      (item.commentCount === 1 ? " comment" : " comments");
+    open.append(info);
+    section.append(open);
+    section.hidden = false;
+  }
+  if (personal) {
+    success(personal, false);
     return;
   }
+  if (discussions.length) save.textContent = "Save my copy";
   status.hidden = true;
   const select = $("select");
   fillChoices(select, result.data.choices, $("#audience"));

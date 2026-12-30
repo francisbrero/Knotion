@@ -4,6 +4,7 @@ export async function request(message) {
     if (result.error === "login") return { login: true };
     if (["changed", "duplicate"].includes(result.error))
       return {
+        changed: true,
         error: "This link changed. Reopen Knotion to check who can see it.",
       };
     if (result.error === "invalid")

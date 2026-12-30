@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { RouterOutputs } from "~/trpc/react";
+import { audienceLabel, isShared } from "~/lib/article";
 
 export type Article = RouterOutputs["links"]["getById"];
 export type Note = RouterOutputs["comment"]["getByLinkId"][number];
@@ -60,6 +61,7 @@ export function Original({
   return (
     <a
       className="out"
+      data-knotion-original=""
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"
@@ -171,28 +173,24 @@ export function When({ date }: { date: Date }) {
     </time>
   );
 }
-export function sharedWith(link: Article) {
-  return link.collections.filter(
-    ({ collection: c }) =>
-      c.visibility === "SHARED" || c._count.invitations > 0,
-  );
-}
-export function Audience({ link }: { link: Article }) {
-  const shared = sharedWith(link);
+export function Audience({
+  link,
+  startedPrivate = false,
+}: {
+  link: Article;
+  startedPrivate?: boolean;
+}) {
+  if (startedPrivate && isShared(link))
+    return (
+      <label className="audience review-audience">
+        <input type="checkbox" required />
+        This article is now shared. Allow invited readers to see this draft.
+      </label>
+    );
   return (
     <span className="audience">
-      {shared.length ? (
-        <>
-          <UsersRound size={14} />
-          Shared with{" "}
-          {shared.map(({ collection }) => collection.name).join(", ")}
-        </>
-      ) : (
-        <>
-          <LockKeyhole size={14} />
-          Only you
-        </>
-      )}
+      {isShared(link) ? <UsersRound size={14} /> : <LockKeyhole size={14} />}
+      {audienceLabel(link)}
     </span>
   );
 }

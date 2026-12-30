@@ -9,9 +9,20 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ci
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      # Placeholders so src/env.js validates and modules that read env at import time load.
-      # Nothing in CI talks to the database, Google or Pusher.
+      # Tests use this job's disposable database and stub Pusher.
       DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
       DATABASE_URL_UNPOOLED: "postgresql://ci:ci@localhost:5432/ci"
       PUSHER_APP_ID: "ci"
@@ -37,6 +48,12 @@ jobs:
 
       - name: Lint and typecheck
         run: pnpm check
+
+      - name: Apply migrations to the test database
+        run: pnpm db:migrate
+
+      - name: Test reading and sharing permissions
+        run: pnpm test
 
       - name: Build application
         run: pnpm build

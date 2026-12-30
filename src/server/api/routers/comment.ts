@@ -6,10 +6,12 @@ import {
   accessible,
   browseInput,
   commentSelect,
+  highlightFilter,
   linkFilter,
   linkSelect,
 } from "../reading";
-import { notifyLink, notifyUser } from "~/server/events";
+import { notifyUsers } from "~/server/events";
+import { audienceIds, audienceSelect } from "../audience";
 
 const missing = () =>
   new TRPCError({
@@ -36,6 +38,7 @@ export const commentRouter = createTRPCRouter({
           rangeEnd: z.number().int().nonnegative().optional(),
           rangeSelector: z.string().max(40000).optional(),
           parentId: z.string().min(1).optional(),
+          privateOnly: z.boolean().optional(),
         })
         .refine(
           (v) => v.text.length > 0 || (!v.parentId && v.quote),
@@ -45,16 +48,43 @@ export const commentRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const user = ctx.session.user;
       const { linkId, parentId, text } = input;
-      const { comment, recipient } = await ctx.db.$transaction(async (tx) => {
+      const { comment, readers } = await ctx.db.$transaction(async (tx) => {
         const link = await tx.link.findFirst({
-          where: { id: linkId, ...accessible(user, true) },
-          select: { ownerId: true },
+          where: {
+            id: linkId,
+            ...accessible(user, true),
+            // A private editor may have been open in another tab when
+            // sharing changed. Never silently publish that draft.
+            ...(input.privateOnly && {
+              ownerId: user.id,
+              invitations: { none: {} },
+              collections: {
+                none: {
+                  collection: {
+                    OR: [
+                      { visibility: "SHARED" },
+                      { invitations: { some: {} } },
+                    ],
+                  },
+                },
+              },
+            }),
+          },
+          select: audienceSelect,
         });
-        if (!link) throw missing();
+        if (!link) {
+          if (input.privateOnly)
+            throw new TRPCError({
+              code: "CONFLICT",
+              message:
+                "Access changed. Check who can see this article before saving.",
+            });
+          throw missing();
+        }
         const parent = parentId
           ? await tx.comment.findFirst({
               where: { id: parentId, linkId, link: accessible(user, true) },
-              select: { authorId: true },
+              select: { id: true },
             })
           : null;
         if (parentId && !parent) throw missing();
@@ -75,21 +105,22 @@ export const commentRouter = createTRPCRouter({
           },
           select: commentSelect,
         });
-        const recipient = parent?.authorId ?? link.ownerId;
-        if (recipient !== user.id)
-          await tx.notification.create({
-            data: {
-              userId: recipient,
+        // An author may have left the discussion. Resolve today's readers
+        // from accepted grants, never from the authors of older comments.
+        const readers = await audienceIds(tx, link);
+        const recipients = readers.filter((id) => id !== user.id);
+        if (recipients.length)
+          await tx.notification.createMany({
+            data: recipients.map((userId) => ({
+              userId,
               entityId: comment.id,
               type: parentId ? "COMMENT_REPLY" : "NEW_COMMENT",
-            },
+            })),
           });
-        return { comment, recipient };
+        return { comment, readers };
       });
-      await Promise.all([
-        notifyLink(linkId),
-        recipient !== user.id && notifyUser(recipient, "new-notification"),
-      ]);
+      // Include the author's other tabs (and highlights made in the clipper).
+      await notifyUsers(readers, "new-notification");
       return comment;
     }),
 
@@ -118,8 +149,7 @@ export const commentRouter = createTRPCRouter({
       const user = ctx.session.user;
       const where: Prisma.CommentWhereInput = {
         link: linkFilter(input, user, true),
-        parentId: null,
-        OR: [{ quote: { not: null } }, { rangeSelector: { not: "" } }],
+        ...highlightFilter,
       };
       const order: Prisma.CommentOrderByWithRelationInput =
         input.sort === "title"

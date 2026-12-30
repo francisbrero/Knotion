@@ -2,13 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Reply, X } from "lucide-react";
 import { api } from "~/trpc/react";
+import { canComment, isShared } from "~/lib/article";
+export { conversations } from "~/lib/threads";
+import { Share } from "./Share";
 import {
   type Article,
   type Note,
   Avatar,
   When,
   Audience,
-  sharedWith,
   Original,
 } from "./common";
 import { useReader } from "./reading-context";
@@ -20,27 +22,6 @@ export type Entry = Pick<
   Partial<Pick<Note, "rangeSelector" | "rangeStart" | "rangeEnd">>;
 export type Conversation = { root: Entry; replies: Entry[] };
 
-// A passage is a top-level comment. Replies may be nested more than one level
-// deep. Keep each reply once, in time order, even on a narrow screen.
-export function conversations(notes: Entry[]): Conversation[] {
-  const index = new Map(notes.map((n) => [n.id, n]));
-  const groups = new Map(
-    notes
-      .filter((n) => !n.parentId)
-      .map((root) => [root.id, { root, replies: [] as Entry[] }]),
-  );
-  for (const note of notes) {
-    if (!note.parentId) continue;
-    let parent = index.get(note.parentId);
-    const visited = new Set<string>();
-    while (parent?.parentId && !visited.has(parent.id)) {
-      visited.add(parent.id);
-      parent = index.get(parent.parentId);
-    }
-    if (parent) groups.get(parent.id)?.replies.push(note);
-  }
-  return Array.from(groups.values());
-}
 export const isPassage = (entry: Entry) =>
   !!entry.quote || !!entry.rangeSelector;
 export function Passage({
@@ -53,17 +34,10 @@ export function Passage({
   preview?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  if (!entry.quote)
-    return (
-      <div className="old-quote">
-        This highlight was saved before Knotion kept the selected words.{" "}
-        <Original item={link} label="Open the page" />
-      </div>
-    );
-  // Extension offsets belong to the source DOM. Pasted passages can carry
-  // a narrower selection relative to the text the reader chose to save.
+  const { user } = useReader();
   const { quote, rangeStart, rangeEnd } = entry;
   const limited =
+    !!quote &&
     !entry.rangeSelector &&
     rangeStart != null &&
     rangeEnd != null &&
@@ -71,7 +45,37 @@ export function Passage({
     rangeEnd > rangeStart &&
     rangeEnd <= quote.length;
   const start = limited ? rangeStart : 0;
-  const end = limited ? rangeEnd : quote.length;
+  const end = limited ? rangeEnd : (quote?.length ?? 0);
+  const byline = (
+    <div className="passage-by">
+      <Avatar person={entry.author} size={23} />
+      <span>
+        Highlighted by{" "}
+        {entry.author.id === user.id
+          ? "you"
+          : (entry.author.name ?? "a reader")}
+      </span>
+      <When date={entry.createdAt} />
+      <Share
+        link={link}
+        focus={{
+          id: entry.id,
+          kind: "highlight",
+          excerpt: quote?.slice(start, end) ?? entry.text,
+        }}
+      />
+    </div>
+  );
+  if (!quote)
+    return (
+      <>
+        {byline}
+        <div className="old-quote">
+          This highlight was saved before Knotion kept the selected words.{" "}
+          <Original item={link} label="Open the page" />
+        </div>
+      </>
+    );
   // Keep the selected words in view when previewing a longer excerpt.
   const previewLength = 240;
   const long = preview && quote.length > previewLength + 20;
@@ -82,6 +86,7 @@ export function Passage({
   const to = short ? from + previewLength : quote.length;
   return (
     <>
+      {byline}
       <blockquote>
         “{from > 0 && "…"}
         {quote.slice(from, start)}
@@ -99,16 +104,6 @@ export function Passage({
         </button>
       )}
     </>
-  );
-}
-function canWrite(link: Article, id: string) {
-  return (
-    link.ownerId === id ||
-    link.collections.some(({ collection }) =>
-      collection.invitations.some(
-        (i) => i.role === "COMMENT" || i.role === "EDIT",
-      ),
-    )
   );
 }
 
@@ -143,25 +138,38 @@ export function Discussion({
     ":" +
     (anchored ? first.id : selected ? selected.root.id : "notes");
   const draft = drafts.get(key);
-  const [reply, setReply] = useState<string | undefined>(
-    drafts.get("reply:" + key),
+  const privateKey = "private:" + key;
+  // A targeted link can suggest a reply, but cancelling it must return to
+  // the passage or article. Never retarget a draft when a live update lands.
+  const replyKey = "reply:" + key;
+  const [reply, setReply] = useState<string | undefined>(() =>
+    draft
+      ? drafts.get(replyKey)
+      : anchored && target === first.id
+        ? undefined
+        : target,
   );
   const [open, setOpen] = useState(!margin || !!draft);
   const [value, setValue] = useState(draft ?? "");
   const field = useRef<HTMLTextAreaElement>(null);
-  const write = canWrite(link, user.id);
-  const shared = sharedWith(link).length > 0;
+  const write = canComment(link, user.id);
+  const shared = isShared(link);
   const utils = api.useUtils();
   const messages = groups.flatMap((group) => [group.root, ...group.replies]);
   const shown = messages.filter((m) => m.text.trim());
-  const parent =
-    shown.find((n) => n.id === (reply ?? target)) ??
-    (anchored && shared ? shown.at(-1) : undefined) ??
-    (anchored ? first : undefined);
+  const byId = new Map(shown.map((n) => [n.id, n]));
+  const parent = byId.get(reply ?? "") ?? (anchored ? first : undefined);
   const create = api.comment.create.useMutation({
+    onError(error) {
+      if (error.data?.code === "CONFLICT") {
+        void utils.links.invalidate();
+        void utils.comment.highlights.invalidate();
+      }
+    },
     async onSuccess() {
       drafts.delete(key);
-      drafts.delete("reply:" + key);
+      drafts.delete(privateKey);
+      drafts.delete(replyKey);
       setValue("");
       setReply(undefined);
       onSent?.();
@@ -177,7 +185,8 @@ export function Discussion({
   });
   const start = (id?: string) => {
     setReply(id);
-    if (id) drafts.set("reply:" + key, id);
+    if (id) drafts.set(replyKey, id);
+    else drafts.delete(replyKey);
     setOpen(true);
     requestAnimationFrame(() => {
       field.current?.focus({ preventScroll: true });
@@ -186,7 +195,7 @@ export function Discussion({
   };
   function closeReply() {
     setReply(undefined);
-    drafts.delete("reply:" + key);
+    drafts.delete(replyKey);
     if (margin) setOpen(false);
   }
   useEffect(() => {
@@ -222,41 +231,70 @@ export function Discussion({
       <div className="thread">
         {shown.map((n) => {
           const mine = n.author.id === user.id;
-          const nested =
-            !!n.parentId && shown.some((message) => message.id === n.parentId);
+          const original = n.parentId ? byId.get(n.parentId) : undefined;
           return (
             <div
               key={n.id}
-              className={`comment ${nested ? "reply" : ""} ${target === n.id && shown.length > 2 ? "target" : ""}`}
+              id={"comment-" + n.id}
+              tabIndex={-1}
+              className={`comment ${original ? "reply" : ""} ${target === n.id ? "target" : ""}`}
             >
               <Avatar person={n.author} size={margin ? 28 : 32} />
               <div className="comment-copy">
                 <div className="comment-by">
                   <b>{mine ? "You" : (n.author.name ?? "Reader")}</b>
                   <When date={n.createdAt} />
-                  {write && shared && (
-                    <button
-                      className="reply-to"
-                      type="button"
-                      aria-label={"Reply to " + (n.author.name ?? "reader")}
-                      onClick={() => start(n.id)}
-                    >
-                      <Reply size={15} />
-                    </button>
-                  )}
+                  <div className="comment-actions">
+                    {write && shared && (
+                      <button
+                        className="reply-to"
+                        type="button"
+                        aria-label={"Reply to " + (n.author.name ?? "reader")}
+                        onClick={() => start(n.id)}
+                      >
+                        <Reply size={15} />
+                      </button>
+                    )}
+                    <Share
+                      link={link}
+                      focus={{ id: n.id, kind: "comment", excerpt: n.text }}
+                    />
+                  </div>
                 </div>
+                {original && shared && original.parentId && (
+                  <button
+                    type="button"
+                    className="parent-link"
+                    onClick={() => {
+                      const el = document.getElementById(
+                        "comment-" + original.id,
+                      );
+                      el?.focus({ preventScroll: true });
+                      el?.scrollIntoView({ block: "center" });
+                    }}
+                  >
+                    <Reply size={12} />
+                    <span>
+                      {original.author.id === user.id
+                        ? "You"
+                        : (original.author.name ?? "Reader")}{" "}
+                      · {original.text}
+                    </span>
+                  </button>
+                )}
                 <p>{n.text}</p>
               </div>
             </div>
           );
         })}
         {write && !open && (
-          <button
-            className="inline-reply"
-            onClick={() => start(shared ? shown.at(-1)?.id : undefined)}
-          >
+          <button className="inline-reply" onClick={() => start()}>
             <Reply size={15} />
-            {shown.length && shared ? "Reply" : "Add note"}
+            {shared
+              ? shown.length
+                ? "Reply"
+                : "Discuss highlight"
+              : "Add note"}
           </button>
         )}
       </div>
@@ -271,15 +309,19 @@ export function Discussion({
               linkId: link.id,
               text: value.trim(),
               parentId: parent?.id,
+              privateOnly: !shared,
             });
           }}
         >
-          {reply && parent && (
+          {reply && parent && shared && (
             <div className="replying">
-              Replying to{" "}
-              {parent.author.id === user.id
-                ? "yourself"
-                : (parent.author.name ?? "reader")}
+              <span>
+                Replying to{" "}
+                {parent.author.id === user.id
+                  ? "yourself"
+                  : (parent.author.name ?? "reader")}{" "}
+                · {parent.text}
+              </span>
               <button
                 type="button"
                 aria-label="Cancel reply"
@@ -301,8 +343,16 @@ export function Discussion({
               disabled={create.isPending}
               onChange={(e) => {
                 setValue(e.target.value);
-                if (e.target.value) drafts.set(key, e.target.value);
-                else drafts.delete(key);
+                if (e.target.value) {
+                  drafts.set(key, e.target.value);
+                  if (!shared) drafts.set(privateKey, "yes");
+                  if (reply) drafts.set(replyKey, reply);
+                  else drafts.delete(replyKey);
+                } else {
+                  drafts.delete(key);
+                  drafts.delete(privateKey);
+                  if (!reply) drafts.delete(replyKey);
+                }
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -324,10 +374,12 @@ export function Discussion({
               <ArrowUp size={18} />
             </button>
           </div>
-          <Audience link={link} />
+          <Audience link={link} startedPrivate={drafts.has(privateKey)} />
           {create.error && (
             <p role="alert" className="error">
-              Couldn’t save your note. Check your access and try again.
+              {create.error.data?.code === "CONFLICT"
+                ? create.error.message
+                : "Couldn’t save your note. Check your access and try again."}
             </p>
           )}
         </form>

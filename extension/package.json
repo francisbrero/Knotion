@@ -1,6 +1,6 @@
 {
   "name": "knotion-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "KNotion browser extension for highlighting and commenting on web pages",
   "private": true,
   "type": "module",
@@ -15,4 +15,4 @@
     "esbuild": "^0.19.11",
     "nodemon": "^3.0.2"
   }
-} 
+}

@@ -2,7 +2,16 @@
 
 Use the same Chrome profile for the extension and the signed-in Knotion web app. The service worker sends the existing session cookie to the configured Knotion origin. There is no separate sign-in token to copy.
 
-## Build and install
+## Install for knotion.vercel.app
+
+1. Sign in to [Knotion](https://knotion.vercel.app) in Chrome.
+2. [Download the Chrome extension](https://github.com/francisbrero/Knotion/releases/latest/download/knotion-chrome.zip) and unzip it into a folder you’ll keep.
+3. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked**. Select the folder containing `manifest.json`.
+4. Refresh any open articles, select a passage, and click **Highlight**.
+
+![The Chrome extension showing a selected passage, a private note field and a collection picker](../design/Margins-clipper.png)
+
+## Build for development
 
 Use Node 20 and pnpm 9 at the repository root. The default build connects to the local app on port 3000.
 

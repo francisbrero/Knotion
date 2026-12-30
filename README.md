@@ -1,6 +1,19 @@
 # Knotion
 
-A web highlight and annotation tool with threaded discussions built on the [T3 Stack](https://create.t3.gg/).
+Save articles to read later, highlight passages on the web, and discuss them with people you invite.
+
+[Open Knotion](https://knotion.vercel.app) · [Install the Chrome extension](extension/README.md#install-for-knotionvercelapp) · [See the mobile views](design/Margins-mobile.png)
+
+## Walkthrough
+
+[Watch the 26-second walkthrough](https://knotion.vercel.app/margins-walkthrough.mp4) to see how to undo an archive, revisit a highlight, and reply to a thread in the full-page Inbox.
+
+<a href="https://knotion.vercel.app/margins-walkthrough.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="design/Margins-library.webp">
+    <img src="design/Margins-walkthrough.webp" alt="Knotion walkthrough showing the Library, highlighted passages and an Inbox conversation" width="1088">
+  </picture>
+</a>
 
 ## Features
 
@@ -44,7 +57,7 @@ Knotion is configured for automated deployment to Vercel.
    - `NEXTAUTH_SECRET="your-secure-nextauth-secret"`  
    - `GOOGLE_CLIENT_ID="your-google-client-id"`
    - `GOOGLE_CLIENT_SECRET="your-google-client-secret"`
-   - Pusher credentials if using real-time features
+   - `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET` and your `PUSHER_CLUSTER` (defaults to `us3`)
 
 3. Deploy your application to Vercel
 
@@ -59,6 +72,8 @@ Production deployments apply Prisma migrations before building. For a preview, a
 Repo instructions for coding agents live in [CLAUDE.md](CLAUDE.md). `AGENTS.md` (Codex) is a symlink to it, and `GEMINI.md` (Gemini CLI) imports it.
 
 ## Technologies
+
+Knotion uses the [T3 Stack](https://create.t3.gg/).
 
 - Next.js 15
 - TypeScript

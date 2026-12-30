@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Reply, X } from "lucide-react";
 import { api } from "~/trpc/react";
+import { useDiscussionUpdates } from "~/lib/pusher";
 import {
   type Article,
   type Note,
@@ -29,7 +30,7 @@ export function conversations(notes: Entry[]): Conversation[] {
       .filter((n) => !n.parentId)
       .map((root) => [root.id, { root, replies: [] as Entry[] }]),
   );
-  for (const note of notes) {
+  for (const note of index.values()) {
     if (!note.parentId) continue;
     let parent = index.get(note.parentId);
     const visited = new Set<string>();
@@ -41,6 +42,24 @@ export function conversations(notes: Entry[]): Conversation[] {
   }
   return Array.from(groups.values());
 }
+export function useDiscussion(linkId: string, refreshOnFocus = false) {
+  const record = api.links.getById.useQuery({ id: linkId }, { retry: false });
+  const notes = api.comment.getByLinkId.useQuery(
+    { linkId },
+    {
+      retry: false,
+      refetchOnWindowFocus: refreshOnFocus ? "always" : true,
+    },
+  );
+  useDiscussionUpdates(record.data ? [linkId] : []);
+  return { record, notes, groups: conversations(notes.data ?? []) };
+}
+
+export const containsNote =
+  (id?: string | null) =>
+  ({ root, replies }: Conversation) =>
+    root.id === id || replies.some((note) => note.id === id);
+
 export const isPassage = (entry: Entry) =>
   !!entry.quote || !!entry.rangeSelector;
 export function Passage({
@@ -55,7 +74,7 @@ export function Passage({
   const [expanded, setExpanded] = useState(false);
   if (!entry.quote)
     return (
-      <div className="old-quote">
+      <div className="text-soft my-4 leading-[1.5]">
         This highlight was saved before Knotion kept the selected words.{" "}
         <Original item={link} label="Open the page" />
       </div>
@@ -91,7 +110,7 @@ export function Passage({
       </blockquote>
       {long && (
         <button
-          className="inline-reply passage-toggle"
+          className="inline-reply -mt-2 mb-3 ml-0"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
@@ -132,12 +151,7 @@ export function Discussion({
   const { user, drafts } = useReader();
   const first = groups[0]?.root;
   const anchored = first && (margin || isPassage(first));
-  const selected =
-    target &&
-    groups.find(
-      (group) =>
-        group.root.id === target || group.replies.some((r) => r.id === target),
-    );
+  const selected = target && groups.find(containsNote(target));
   const key =
     link.id +
     ":" +
@@ -154,8 +168,9 @@ export function Discussion({
   const utils = api.useUtils();
   const messages = groups.flatMap((group) => [group.root, ...group.replies]);
   const shown = messages.filter((m) => m.text.trim());
+  const byId = new Map(shown.map((note) => [note.id, note]));
   const parent =
-    shown.find((n) => n.id === (reply ?? target)) ??
+    byId.get(reply ?? target ?? "") ??
     (anchored && shared ? shown.at(-1) : undefined) ??
     (anchored ? first : undefined);
   const create = api.comment.create.useMutation({
@@ -212,9 +227,14 @@ export function Discussion({
   return (
     <div className="conversation">
       {heading && (
-        <div className="discussion-head">
-          <h2>
-            {heading} {shown.length > 0 && <span>{shown.length}</span>}
+        <div className="discussion-head row justify-between gap-3.5 border-t border-[#cfccbf]">
+          <h2 className="text-[16px] font-[615] tracking-[-0.025em]">
+            {heading}{" "}
+            {shown.length > 0 && (
+              <span className="text-caption text-soft ml-1 font-[460]">
+                {shown.length}
+              </span>
+            )}
           </h2>
           {action}
         </div>
@@ -222,15 +242,14 @@ export function Discussion({
       <div className="thread">
         {shown.map((n) => {
           const mine = n.author.id === user.id;
-          const nested =
-            !!n.parentId && shown.some((message) => message.id === n.parentId);
+          const nested = n.parentId && byId.has(n.parentId);
           return (
             <div
               key={n.id}
               className={`comment ${nested ? "reply" : ""} ${target === n.id && shown.length > 2 ? "target" : ""}`}
             >
               <Avatar person={n.author} size={margin ? 28 : 32} />
-              <div className="comment-copy">
+              <div className="flex-1">
                 <div className="comment-by">
                   <b>{mine ? "You" : (n.author.name ?? "Reader")}</b>
                   <When date={n.createdAt} />
@@ -260,7 +279,9 @@ export function Discussion({
           </button>
         )}
       </div>
-      {!write && <p className="view-only">You have view-only access.</p>}
+      {!write && (
+        <p className="view-only muted mt-[18px]">You have view-only access.</p>
+      )}
       {write && open && (
         <form
           className="composer"
@@ -275,13 +296,14 @@ export function Discussion({
           }}
         >
           {reply && parent && (
-            <div className="replying">
+            <div className="row text-caption text-mid gap-[7px] pb-[7px] wrap-anywhere">
               Replying to{" "}
               {parent.author.id === user.id
                 ? "yourself"
                 : (parent.author.name ?? "reader")}
               <button
                 type="button"
+                className="min-h-6 min-w-[26px]"
                 aria-label="Cancel reply"
                 onClick={closeReply}
               >
@@ -316,7 +338,7 @@ export function Discussion({
               }}
             />
             <button
-              className="send"
+              className="send touch:min-w-[38px] touch:min-h-[42px] size-[31px] shrink-0 rounded-md"
               title={submitLabel}
               disabled={!value.trim() || create.isPending}
               aria-label={submitLabel}

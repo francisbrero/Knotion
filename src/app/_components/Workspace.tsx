@@ -18,7 +18,7 @@ import {
   type Overlay,
   useReader,
 } from "./reading-context";
-import { Avatar, home, Modal } from "./common";
+import { Avatar, home, Modal, withQuery } from "./common";
 import { LinkForm } from "./LinkForm";
 import { Bookmarklet } from "../dashboard/bookmarklet";
 
@@ -83,7 +83,7 @@ export function Workspace({
   const close = () => open(null);
   return (
     <ReaderContext.Provider value={reader}>
-      <div className="papers">
+      <div className="papers stack h-screen supports-[height:100dvh]:h-dvh">
         {!standalone && <Header />}
         {children}
       </div>
@@ -101,12 +101,16 @@ export function Workspace({
       )}
       {overlay === "account" && <Account close={close} />}
       {overlay === "search" && <SearchDialog close={close} />}
-      <div className="toast-slot" role="status">
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(20px+env(safe-area-inset-bottom))] z-14 flex justify-center px-4"
+        role="status"
+      >
         {notice && (
           <div className="toast">
             {notice.text}
             {notice.undo && (
               <button
+                className="min-h-[23px] border-b text-[#ffdfa2]"
                 onClick={() => {
                   setNotice(null);
                   notice.undo?.();
@@ -126,7 +130,7 @@ function Account({ close }: { close: () => void }) {
   const { user } = useReader();
   return (
     <Modal name="Account" close={close}>
-      <div className="profile">
+      <div className="profile row border-hair mb-2.5 gap-[13px] border-b pb-[17px] wrap-anywhere">
         <Avatar person={user} size={42} />
         <div>
           <b>{user.name}</b>
@@ -177,11 +181,7 @@ function SearchDialog({ close }: { close: () => void }) {
         onSubmit={(e) => {
           e.preventDefault();
           close();
-          router.push(
-            q.trim()
-              ? home + "?" + new URLSearchParams({ q: q.trim() }).toString()
-              : home,
-          );
+          router.push(withQuery(home, { q: q.trim() }));
         }}
       >
         <input

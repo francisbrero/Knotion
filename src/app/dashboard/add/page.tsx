@@ -16,7 +16,7 @@ export default function AddPage() {
   }, [saved, params]);
   return (
     <main className="page" id="reading">
-      <div className="add-page">
+      <div className="add-page mx-auto mt-8 mb-[55px] w-[89%] max-w-[480px]">
         <Brand />
         <h1>{saved ? "Link saved" : "Save link"}</h1>
         {saved ? (

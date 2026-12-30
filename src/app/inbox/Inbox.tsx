@@ -2,10 +2,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { isToday } from "date-fns";
 import { ArrowLeft, CheckCheck, Mail, MailOpen } from "lucide-react";
 import { api, type RouterOutputs } from "~/trpc/react";
-import { useDiscussionUpdates } from "~/lib/pusher";
 import {
   articlePath,
   Avatar,
@@ -13,12 +11,15 @@ import {
   Failure,
   host,
   Loading,
+  LoadMore,
   Original,
   title,
   When,
+  withQuery,
 } from "../_components/common";
 import {
-  conversations,
+  containsNote,
+  useDiscussion,
   Discussion,
   isPassage,
   Passage,
@@ -33,13 +34,8 @@ function subscribe(fn: () => void) {
   view.addEventListener("change", fn);
   return () => view.removeEventListener("change", fn);
 }
-const url = (unread: boolean, id?: string) => {
-  const query = new URLSearchParams({
-    ...(unread && { unread: "1" }),
-    ...(id && { thread: id }),
-  }).toString();
-  return query ? "/inbox?" + query : "/inbox";
-};
+const url = (unread: boolean, thread?: string) =>
+  withQuery("/inbox", { unread: unread ? "1" : undefined, thread });
 
 export default function Inbox() {
   const params = useSearchParams();
@@ -55,10 +51,7 @@ export default function Inbox() {
   const { toast } = useReader();
   const utils = api.useUtils();
   const list = api.notifications.list.useInfiniteQuery(
-    {
-      onlyUnread: unreadOnly,
-      limit: 24,
-    },
+    { onlyUnread: unreadOnly, limit: 24 },
     { getNextPageParam: (page) => page.nextCursor },
   );
   const incoming = api.collections.incoming.useQuery();
@@ -142,6 +135,14 @@ export default function Inbox() {
     return () => document.removeEventListener("keydown", back);
   }, [listUrl, router, selected]);
 
+  const today = new Date().toDateString();
+  const recent: Message[] = [];
+  const earlier: Message[] = [];
+  for (const message of messages) {
+    const bucket =
+      message.createdAt.toDateString() === today ? recent : earlier;
+    bucket.push(message);
+  }
   const group = (heading: string, items: Message[]) =>
     items.length > 0 && (
       <section className="mail-group">
@@ -184,7 +185,7 @@ export default function Inbox() {
                   ) : (
                     <Mail size={24} />
                   )}
-                  <span className="mail-text">
+                  <span className="block flex-1">
                     <span className="mail-by">
                       <strong>{c?.author.name ?? "Knotion"}</strong>
                       {c &&
@@ -227,23 +228,15 @@ export default function Inbox() {
       Inbox
     </Link>
   );
+  const MarkIcon = active?.isRead ? Mail : MailOpen;
   const toggle = active && (
     <button
       className="mail-state"
       disabled={update.isPending}
       onClick={() => mark({ id: active.id, isRead: !active.isRead })}
     >
-      {active.isRead ? (
-        <>
-          <Mail size={16} />
-          Mark unread
-        </>
-      ) : (
-        <>
-          <MailOpen size={16} />
-          Mark as read
-        </>
-      )}
+      <MarkIcon size={16} />
+      {active.isRead ? "Mark unread" : "Mark as read"}
     </button>
   );
   const opened = compact && !!selected;
@@ -306,25 +299,9 @@ export default function Inbox() {
           <div className="mail-columns">
             <aside ref={column} className="messages" aria-label="Conversations">
               {!!pending.length && <Invitations items={pending} />}
-              {group(
-                "Today",
-                messages.filter((n) => isToday(n.createdAt)),
-              )}
-              {group(
-                "Earlier",
-                messages.filter((n) => !isToday(n.createdAt)),
-              )}
-              {list.hasNextPage && (
-                <div className="more">
-                  <button
-                    className="secondary"
-                    onClick={() => void list.fetchNextPage()}
-                    disabled={list.isFetchingNextPage}
-                  >
-                    {list.isFetchingNextPage ? "Loading…" : "Load more"}
-                  </button>
-                </div>
-              )}
+              {group("Today", recent)}
+              {group("Earlier", earlier)}
+              <LoadMore feed={list} />
             </aside>
             {(!!active || !!selected) && (
               <article className="mail-detail" key={active?.id ?? selected}>
@@ -386,16 +363,12 @@ function MailThread({
   compact: boolean;
   markRead: () => void;
 }) {
-  const record = api.links.getById.useQuery({ id: linkId }, { retry: false });
-  const notes = api.comment.getByLinkId.useQuery({ linkId }, { retry: false });
+  const { record, notes, groups } = useDiscussion(linkId);
   const { positions } = useReader();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const item = record.data;
-  const group = conversations(notes.data ?? []).find(
-    (g) => g.root.id === target || g.replies.some((n) => n.id === target),
-  );
+  const group = groups.find(containsNote(target));
   const ready = !!group && !!item;
-  useDiscussionUpdates(item ? [linkId] : []);
   useEffect(() => {
     if (!ready) return;
     const el = titleRef.current?.closest<HTMLElement>(".mail-detail");

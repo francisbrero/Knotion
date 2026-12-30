@@ -3,17 +3,20 @@ import type { Session } from "next-auth";
 import { z } from "zod";
 type Viewer = Session["user"];
 
-function invited(user: Viewer, write = false): Prisma.CollectionWhereInput {
-  if (!user.email) return { id: { in: [] } };
+const joined = { acceptedAt: { not: null } };
+const idAndName = { id: true, name: true } as const;
+
+function accepted(user: Viewer) {
+  // A missing email must never turn into an unfiltered Prisma query.
   return {
-    invitations: {
-      some: {
-        inviteeEmail: user.email,
-        acceptedAt: { not: null },
-        ...(write && { role: { in: ["COMMENT", "EDIT"] } }),
-      },
-    },
+    ...joined,
+    inviteeEmail: user.email?.length ? user.email : { in: [] },
   };
+}
+
+function invited(user: Viewer, write = false): Prisma.CollectionWhereInput {
+  const role = write ? { role: { in: ["COMMENT", "EDIT"] } } : {};
+  return { invitations: { some: { ...accepted(user), ...role } } };
 }
 
 export function accessible(user: Viewer, write = false): Prisma.LinkWhereInput {
@@ -41,24 +44,18 @@ export function linkSelect(user: Viewer) {
     _count: { select: { comments: { where: { text: { not: "" } } } } },
     tags: {
       where: { tag: { ownerId: user.id } },
-      select: { tag: { select: { id: true, name: true } } },
+      select: { tag: { select: idAndName } },
     },
     collections: {
       where: { collection: { OR: [{ ownerId: user.id }, invited(user)] } },
       select: {
         collection: {
           select: {
-            id: true,
-            name: true,
+            ...idAndName,
             visibility: true,
-            _count: {
-              select: { invitations: { where: { acceptedAt: { not: null } } } },
-            },
+            _count: { select: { invitations: { where: joined } } },
             invitations: {
-              where: {
-                inviteeEmail: user.email ?? { in: [] },
-                acceptedAt: { not: null },
-              },
+              where: accepted(user),
               select: { role: true },
             },
           },
@@ -75,7 +72,7 @@ export const commentSelect = {
   parentId: true,
   linkId: true,
   createdAt: true,
-  author: { select: { id: true, name: true, image: true } },
+  author: { select: { ...idAndName, image: true } },
 } satisfies Prisma.CommentSelect;
 
 export const browseInput = z.object({
@@ -86,7 +83,18 @@ export const browseInput = z.object({
   sort: z.enum(["newest", "oldest", "title", "discussion"]).default("newest"),
   cursor: z.string().nullish(),
 });
-export type Browse = z.infer<typeof browseInput>;
+type Browse = z.infer<typeof browseInput>;
+
+// All three feeds fetch one extra row. Its id starts the next (inclusive) page.
+export function pagination({ cursor }: Pick<Browse, "cursor">, limit: number) {
+  return {
+    args: { take: limit + 1, cursor: cursor ? { id: cursor } : undefined },
+    page: <T extends { id: string }>(rows: T[]) => ({
+      items: rows.slice(0, limit),
+      nextCursor: rows[limit]?.id,
+    }),
+  };
+}
 
 export function linkFilter(
   input: Browse,
@@ -95,25 +103,25 @@ export function linkFilter(
 ): Prisma.LinkWhereInput {
   // Sharing and joining a collection do not opt the invitee into the owner's archive.
   const own = { ownerId: user.id };
+  const visible = { OR: [own, invited(user)] };
+  const inCollection = (collection: Prisma.CollectionWhereInput) => ({
+    collections: { some: { collection } },
+  });
   const where: Prisma.LinkWhereInput[] = [
     highlights || input.scope === "shared" || input.scope === "all"
       ? accessible(user)
       : own,
   ];
   if (input.scope === "shared") {
-    where.push({
-      collections: {
-        some: {
-          collection: {
-            OR: [
-              { ...own, visibility: "SHARED" },
-              { ...own, invitations: { some: { acceptedAt: { not: null } } } },
-              invited(user),
-            ],
-          },
-        },
-      },
-    });
+    where.push(
+      inCollection({
+        OR: [
+          { ...own, visibility: "SHARED" },
+          { ...own, invitations: { some: joined } },
+          invited(user),
+        ],
+      }),
+    );
   } else if (!highlights && input.scope !== "all") {
     where.push({
       archivedAt: input.scope === "archive" ? { not: null } : null,
@@ -122,15 +130,8 @@ export function linkFilter(
   if (input.tag)
     where.push({ tags: { some: { tag: { id: input.tag, ...own } } } });
   if (input.collection)
-    where.push({
-      collections: {
-        some: {
-          collection: { id: input.collection, OR: [own, invited(user)] },
-        },
-      },
-    });
-  for (const term of input.search?.split(/\s+/).filter(Boolean).slice(0, 12) ??
-    []) {
+    where.push(inCollection({ ...visible, id: input.collection }));
+  for (const term of input.search?.match(/\S+/g)?.slice(0, 12) ?? []) {
     const match = {
       contains: term.replace(/[\\%_]/g, "\\$&"),
       mode: "insensitive" as const,
@@ -142,11 +143,7 @@ export function linkFilter(
         { url: match },
         { author: match },
         { tags: { some: { tag: { name: match, ...own } } } },
-        {
-          collections: {
-            some: { collection: { name: match, OR: [own, invited(user)] } },
-          },
-        },
+        inCollection({ ...visible, name: match }),
         { comments: { some: { OR: [{ text: match }, { quote: match }] } } },
       ],
     });

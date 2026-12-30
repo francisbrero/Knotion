@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { TRPCError } from "@trpc/server";
 import Pusher from "pusher";
 import { createCaller } from "~/server/api/root";
 import { db } from "~/server/db";
@@ -44,16 +45,37 @@ void test(
     const owner = caller(reader);
     const member = caller(guest);
     const stranger = caller(other);
+    const anonymous = createCaller({
+      headers: new Headers(),
+      db,
+      session: null,
+    });
+    await assert.rejects(anonymous.links.library({}), { code: "UNAUTHORIZED" });
+    await assert.rejects(anonymous.notifications.get({ id: "any" }), {
+      code: "UNAUTHORIZED",
+    });
     const collection = await owner.collections.create({
       name: "Workshop",
       visibility: "SHARED",
     });
     const folder = await owner.collections.create({ name: "Private" });
-    const invite = await owner.collections.invite({
-      collectionId: collection.id,
-      email: guest.email,
-      role: "VIEW",
+    const second = await owner.collections.create({
+      name: "Book club",
+      visibility: "SHARED",
     });
+    // Concurrent invites to separate collections must both commit.
+    const [invite, decline] = await Promise.all([
+      owner.collections.invite({
+        collectionId: collection.id,
+        email: guest.email,
+        role: "VIEW",
+      }),
+      owner.collections.invite({
+        collectionId: second.id,
+        email: other.email,
+        role: "COMMENT",
+      }),
+    ]);
     await assert.rejects(
       stranger.collections.respond({ id: invite.id, accept: true }),
     );
@@ -72,11 +94,6 @@ void test(
         role: "COMMENT",
       }),
     );
-    const decline = await owner.collections.invite({
-      collectionId: collection.id,
-      email: other.email,
-      role: "COMMENT",
-    });
     await stranger.collections.respond({ id: decline.id, accept: false });
     assert.equal((await stranger.collections.incoming()).length, 0);
     assert.equal((await member.collections.incoming())[0]?.id, invite.id);
@@ -151,12 +168,18 @@ void test(
     await assert.rejects(member.comment.create(reply));
     await owner.collections.revoke({ id: invite.id });
     await assert.rejects(member.links.getById({ id: a.id }));
-    const access = await owner.collections.invite({
-      collectionId: collection.id,
-      email: guest.email,
-      role: "COMMENT",
-    });
-    await member.collections.respond({ id: access.id, accept: true });
+    const reinvite = () =>
+      owner.collections.invite({
+        collectionId: collection.id,
+        email: guest.email,
+        role: "COMMENT",
+      });
+    const attempts = await Promise.allSettled([reinvite(), reinvite()]);
+    const sent = attempts.find((r) => r.status === "fulfilled");
+    const duplicate = attempts.find((r) => r.status === "rejected");
+    assert(sent && duplicate?.reason instanceof TRPCError);
+    assert.equal(duplicate.reason.code, "CONFLICT");
+    await member.collections.respond({ id: sent.value.id, accept: true });
     const message = await member.comment.create(reply);
     await owner.comment.create({
       ...reply,
@@ -222,5 +245,48 @@ void test(
     await assert.rejects(stranger.links.delete({ id: a.id }));
     await owner.links.delete({ id: a.id });
     assert.equal((await owner.comment.highlights({})).total, 1);
+
+    // Check that each feed includes its cursor once and only on the next page.
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+      ownerId: reader.id,
+      url: b.url + i,
+    }));
+    await db.link.createMany({ data: rows });
+    await db.comment.createMany({
+      data: rows.slice(0, 15).map(({ url }) => ({
+        linkId: b.id,
+        authorId: reader.id,
+        text: "",
+        quote: url,
+      })),
+    });
+    for (const feed of [owner.links.library, owner.comment.highlights]) {
+      const first = await feed({});
+      assert.equal(first.items.length, first.total - 1);
+      assert.ok(first.nextCursor);
+      assert.ok(first.items.every((item) => item.id !== first.nextCursor));
+      const last = await feed({ cursor: first.nextCursor });
+      assert.deepEqual(
+        last.items.map((item) => item.id),
+        [first.nextCursor],
+      );
+      assert.equal(last.nextCursor, undefined);
+    }
+
+    await db.notification.create({
+      data: {
+        userId: reader.id,
+        entityId: old.id,
+        type: "NEW_COMMENT",
+        createdAt: new Date(notice.createdAt.getTime() + 1),
+      },
+    });
+    const inbox = await owner.notifications.list({ limit: 1 });
+    assert.equal(inbox.notifications[0]?.comment?.id, old.id);
+    assert.equal(inbox.nextCursor, notice.id);
+    const next = await owner.notifications.list({ cursor: inbox.nextCursor });
+    assert.equal(next.notifications[0]?.id, notice.id);
+    assert.equal(next.notifications[0]?.comment, null);
+    assert.equal(next.nextCursor, undefined);
   },
 );

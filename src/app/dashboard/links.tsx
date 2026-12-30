@@ -28,10 +28,12 @@ import {
   home,
   host,
   Loading,
+  LoadMore,
   Modal,
   Original,
   title,
   When,
+  withQuery,
 } from "../_components/common";
 import { SaveButton } from "../_components/Header";
 import { ArchiveButton } from "../_components/Archive";
@@ -58,8 +60,8 @@ function Story({ item, from }: { item: Article; from: string }) {
       <Link className="story" href={href} scroll={false}>
         <Cover item={item} variant="cover" />
         <div>
-          <span className="library-meta">
-            <span>{item.author ?? host(item)}</span> ·{" "}
+          <span className="library-meta flex items-baseline gap-[0.25em] [&>time]:whitespace-nowrap">
+            <span className="truncate">{item.author ?? host(item)}</span> ·{" "}
             <When date={item.createdAt} />
           </span>
           <h2>{title(item)}</h2>
@@ -95,14 +97,9 @@ export default function Library({ journal = false }: { journal?: boolean }) {
   const tag = params.get("tag") ?? undefined;
   const collection = params.get("collection") ?? undefined;
   const filtered = !!search || !!tag || !!collection;
+  const view = params.get("view");
   const scope =
-    params.get("view") === "shared"
-      ? "shared"
-      : params.get("view") === "archive"
-        ? "archive"
-        : filtered
-          ? "all"
-          : "saved";
+    view === "shared" || view === "archive" ? view : filtered ? "all" : "saved";
   const input: Browse = { sort, scope, tag, collection, search };
   const library = api.links.library.useInfiniteQuery(input, {
     enabled: !journal,
@@ -121,7 +118,10 @@ export default function Library({ journal = false }: { journal?: boolean }) {
     enabled: !!collection || overlay === "filter",
   });
   const groups = api.collections.incoming.useQuery();
-  const joined = groups.data?.filter((row) => row.acceptedAt) ?? [];
+  const joined =
+    groups.data?.filter((row) => row.acceptedAt).map((row) => row.collection) ??
+    [];
+  const collections = [...(folders.data ?? []), ...joined];
   const result = journal ? passages : library;
   const total = result.data?.pages[0]?.total ?? 0;
   const items = library.data?.pages.flatMap((page) => page.items) ?? [];
@@ -129,36 +129,22 @@ export default function Library({ journal = false }: { journal?: boolean }) {
   useDiscussionUpdates(clips.map((c) => c.linkId));
   const threads = conversations([
     ...clips,
-    ...new Map(
-      passages.data?.pages
-        .flatMap((page) => page.replies)
-        .map((entry) => [entry.id, entry]),
-    ).values(),
+    ...(passages.data?.pages.flatMap((page) => page.replies) ?? []),
   ]);
   const basic = scope !== "shared" && !filtered;
-  const collectionTitle =
-    folders.data?.find((f) => f.id === collection)?.name ??
-    joined.find((i) => i.collection.id === collection)?.collection.name;
-  const heading = journal
-    ? "Highlights"
-    : search
-      ? "Search results"
-      : tag
-        ? "#" + (tags.data?.find((t) => t.id === tag)?.name ?? "Tag")
-        : collection
-          ? (collectionTitle ?? "Collection")
-          : scope === "shared"
-            ? "Shared links"
-            : "Library";
-  const path = (updates: Record<string, string | null>, reset = false) => {
-    const next = new URLSearchParams(reset ? "" : params.toString());
-    Object.entries(updates).forEach(([key, value]) => {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    });
-    const query = next.toString();
-    return base + (query ? "?" + query : "");
-  };
+  const collectionTitle = collections.find((f) => f.id === collection)?.name;
+  const tagTitle = tag
+    ? "#" + (tags.data?.find((t) => t.id === tag)?.name ?? "Tag")
+    : undefined;
+  let heading = "Library";
+  if (journal) heading = "Highlights";
+  else if (search) heading = "Search results";
+  else if (tagTitle) heading = tagTitle;
+  else if (collection) heading = collectionTitle ?? "Collection";
+  else if (scope === "shared") heading = "Shared links";
+
+  const path = (updates: Record<string, string | null>) =>
+    withQuery(base, updates, params.toString());
   return (
     <Page ready={!result.isLoading}>
       <div className="paper-width">
@@ -209,16 +195,12 @@ export default function Library({ journal = false }: { journal?: boolean }) {
           </div>
         </div>
         {!basic && (
-          <div className="filter-status">
-            <Link href={base}>
+          <div className="filter-status row text-body text-mid gap-4 pt-3.5 wrap-anywhere">
+            <Link href={base} className="whitespace-nowrap">
               <ArrowLeft size={15} /> {journal ? "All highlights" : "Library"}
             </Link>
             {search && <span>“{search}”</span>}
-            {journal &&
-              (collectionTitle ??
-                (tag
-                  ? "#" + (tags.data?.find((t) => t.id === tag)?.name ?? "Tag")
-                  : "Shared links"))}
+            {journal && (collectionTitle ?? tagTitle ?? "Shared links")}
           </div>
         )}
         {result.isLoading ? (
@@ -290,7 +272,9 @@ export default function Library({ journal = false }: { journal?: boolean }) {
                       {folder && (
                         <>
                           ·
-                          <Link href={path({ collection: folder.id }, true)}>
+                          <Link
+                            href={withQuery(base, { collection: folder.id })}
+                          >
                             <Folder size={14} />
                             {folder.name}
                           </Link>
@@ -315,21 +299,10 @@ export default function Library({ journal = false }: { journal?: boolean }) {
             <Story key={item.id} from={location} item={item} />
           ))
         )}
-        {result.hasNextPage && (
-          <div className="more">
-            <button
-              className="secondary"
-              disabled={result.isFetchingNextPage}
-              onClick={() => void result.fetchNextPage()}
-            >
-              {result.isFetchingNextPage
-                ? "Loading…"
-                : result.isFetchNextPageError
-                  ? "Try again"
-                  : "Load more"}
-            </button>
-          </div>
-        )}
+        <LoadMore
+          feed={result}
+          label={result.isFetchNextPageError ? "Try again" : undefined}
+        />
       </div>
       {overlay === "sort" && (
         <Modal close={close} name="Sort links">
@@ -372,32 +345,23 @@ export default function Library({ journal = false }: { journal?: boolean }) {
           </h3>
           <div className="options">
             {folders.isLoading && <Loading />}
-            {folders.data?.map((f) => (
-              <Link
-                key={f.id}
-                href={path({ collection: f.id }, true)}
-                onClick={close}
-              >
-                {f.visibility === "SHARED" ? (
-                  <UsersRound size={16} />
-                ) : (
-                  <Folder size={16} />
-                )}
-                {f.name}
-                <small>{f._count.links}</small>
-              </Link>
-            ))}
-            {joined.map(({ collection: f }) => (
-              <Link
-                key={f.id}
-                href={path({ collection: f.id, view: "shared" }, true)}
-                onClick={close}
-              >
-                <UsersRound size={16} />
-                {f.name}
-              </Link>
-            ))}
-            {!folders.data?.length && !joined.length && !folders.isLoading && (
+            {collections.map((folder) => {
+              const owned = "_count" in folder;
+              const Icon =
+                owned && folder.visibility !== "SHARED" ? Folder : UsersRound;
+              const href = withQuery(base, {
+                collection: folder.id,
+                view: owned ? undefined : "shared",
+              });
+              return (
+                <Link key={folder.id} href={href} onClick={close}>
+                  <Icon size={16} />
+                  {folder.name}
+                  {owned && <small>{folder._count.links}</small>}
+                </Link>
+              );
+            })}
+            {!collections.length && !folders.isLoading && (
               <Link href="/dashboard/collections" onClick={close}>
                 Create a collection
               </Link>
@@ -412,7 +376,11 @@ export default function Library({ journal = false }: { journal?: boolean }) {
           </h3>
           <div className="tags">
             {tags.data?.map((t) => (
-              <Link key={t.id} href={path({ tag: t.id }, true)} onClick={close}>
+              <Link
+                key={t.id}
+                href={withQuery(base, { tag: t.id })}
+                onClick={close}
+              >
                 #{t.name}
               </Link>
             ))}

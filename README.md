@@ -2,9 +2,9 @@
 
 **A book club for the best parts of the web.** Highlight a passage in an article and invite friends to discuss it right there.
 
-[Open HighlightClub](https://knotion.vercel.app) · [Read together](#read-together) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
+[Open HighlightClub](https://club.spraiandprai.com) · [Read together](#read-together) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
 
-HighlightClub was previously called Knotion. The existing web address, download links and walkthrough still use that name.
+HighlightClub was previously called Knotion. Your library and discussions carry over when you sign in with the same Google account. [Update the Chrome extension](extension/README.md#install-or-update) to use the new address. The walkthrough and some screenshots still show the original name.
 
 ## Read together
 
@@ -19,9 +19,9 @@ HighlightClub was previously called Knotion. The existing web address, download 
 
 ## Walkthrough
 
-[Watch the 26-second walkthrough](https://knotion.vercel.app/margins-walkthrough.mp4) to see how to undo an archive, revisit a highlight, and reply to a thread in the full-page Inbox.
+[Watch the 26-second walkthrough](https://club.spraiandprai.com/margins-walkthrough.mp4) to see how to undo an archive, revisit a highlight, and reply to a thread in the full-page Inbox.
 
-<a href="https://knotion.vercel.app/margins-walkthrough.mp4">
+<a href="https://club.spraiandprai.com/margins-walkthrough.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="design/Margins-library.webp">
     <img src="design/Margins-walkthrough.webp" alt="HighlightClub walkthrough showing the Library, highlighted passages and an Inbox conversation" width="1088">
@@ -32,13 +32,13 @@ HighlightClub was previously called Knotion. The existing web address, download 
 
 Save a page from the Chrome toolbar, or select a passage and click **Highlight**. Add a note and check who can see it before you save.
 
-[Download ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/knotion-chrome.zip) · [Installation guide](extension/README.md#install-for-knotionvercelapp)
+[Download ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) · [Installation guide](extension/README.md#install-or-update)
 
 ![The Chrome clipper shows the selected passage, a note field, a collection picker and who can see the highlight.](design/Margins-clipper.png)
 
 ## Mobile preview
 
-Open [HighlightClub](https://knotion.vercel.app) in your phone’s browser. Each Inbox thread opens full screen, with the highlighted passage above the replies.
+Open [HighlightClub](https://club.spraiandprai.com) in your phone’s browser. Each Inbox thread opens full screen, with the highlighted passage above the replies.
 
 ![Four mobile screens showing the Library, Highlights, the Inbox list and a conversation with a reply field](design/Margins-mobile.png)
 
@@ -90,7 +90,7 @@ HighlightClub is configured for automated deployment to Vercel.
 1. Connect your GitHub repository to a Vercel project
 2. Add the following environment variables in your Vercel project settings:
    - `DATABASE_URL` and `DATABASE_URL_UNPOOLED` from Neon (pooled and direct connection strings)
-   - `NEXTAUTH_URL="https://your-production-url.vercel.app"`
+   - `NEXTAUTH_URL="https://club.spraiandprai.com"`
    - `NEXTAUTH_SECRET="your-secure-nextauth-secret"`  
    - `GOOGLE_CLIENT_ID="your-google-client-id"`
    - `GOOGLE_CLIENT_SECRET="your-google-client-secret"`

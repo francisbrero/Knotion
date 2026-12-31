@@ -154,6 +154,9 @@ test("the bookmarklet encodes a page and deleting the saved link requires confir
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Account and tools" }).click();
   await page.getByText("Save from your browser").click();
+  await expect(
+    page.getByRole("link", { name: "HighlightClub Chrome extension" }),
+  ).toHaveAttribute("href", /extension\/README\.md#install-or-update$/);
   const bookmark = await page
     .getByRole("link", { name: "Save to HighlightClub" })
     .getAttribute("href");

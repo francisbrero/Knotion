@@ -2,11 +2,11 @@
 
 Use the same Chrome profile for the extension and the signed-in HighlightClub web app. The service worker sends the existing session cookie to the configured app origin. There is no separate sign-in token to copy.
 
-## Install for knotion.vercel.app
+## Install or update
 
-1. Sign in to [HighlightClub](https://knotion.vercel.app) in Chrome.
-2. [Download the Chrome extension](https://github.com/francisbrero/Knotion/releases/latest/download/knotion-chrome.zip) and unzip it into a folder you’ll keep.
-3. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked**. Select the folder containing `manifest.json`.
+1. Sign in to [HighlightClub](https://club.spraiandprai.com) in Chrome. Use the same Google account you used for Knotion.
+2. [Download the Chrome extension](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) and unzip it into a folder you’ll keep. If you already installed the unpacked extension, replace the files in its existing folder to keep your local settings.
+3. Open `chrome://extensions` and enable **Developer mode**. For a new install, click **Load unpacked** and select the folder containing `manifest.json`. For an update, click **Reload** on the existing extension. The name should now be **HighlightClub**.
 4. Refresh any open articles, select a passage, and click **Highlight**.
 
 ![The Chrome extension showing a selected passage, a private note field and a collection picker](../design/Margins-clipper.png)
@@ -25,7 +25,7 @@ Open `chrome://extensions`, turn on Developer mode, select **Load unpacked**, th
 To target another running instance, pass its origin as the build argument. Use HTTPS outside local development.
 
 ```sh
-pnpm extension:build https://knotion.vercel.app
+pnpm extension:build https://club.spraiandprai.com
 ```
 
 Rebuild with the default command before committing `extension/dist`.

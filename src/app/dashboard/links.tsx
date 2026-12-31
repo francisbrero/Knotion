@@ -18,10 +18,10 @@ import {
 } from "lucide-react";
 import { api, type RouterInputs } from "~/trpc/react";
 import { canComment, isShared } from "~/lib/article";
-import { productName } from "~/lib/brand";
 import {
   type Article,
   articlePath,
+  ChromeExtensionLink,
   Cover,
   Empty,
   Failure,
@@ -230,7 +230,7 @@ export default function Library({ journal = false }: { journal?: boolean }) {
           ) : journal ? (
             <Empty heading="No highlights yet">
               <p>
-                Select a passage with the {productName} extension or paste one
+                Select a passage with the <ChromeExtensionLink /> or paste one
                 into a saved link.
               </p>
               <Link href={home} className="secondary">

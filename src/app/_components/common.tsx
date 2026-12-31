@@ -63,6 +63,18 @@ export function Brand() {
     </Link>
   );
 }
+export function ChromeExtensionLink() {
+  return (
+    <a
+      className="text-accent underline underline-offset-2"
+      href="https://github.com/francisbrero/Knotion/blob/master/extension/README.md#install-or-update"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {productName} Chrome extension
+    </a>
+  );
+}
 export function Original({
   item,
   label = "Original",

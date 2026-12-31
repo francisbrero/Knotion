@@ -1,6 +1,6 @@
 {
   "name": "knotion-extension",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "HighlightClub browser extension for highlighting and discussing web pages",
   "private": true,
   "type": "module",

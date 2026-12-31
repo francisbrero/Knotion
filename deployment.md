@@ -28,7 +28,7 @@ Add the following environment variables:
 ```
 DATABASE_URL=<Neon pooled connection string (-pooler host)>
 DATABASE_URL_UNPOOLED=<Neon direct connection string>
-NEXTAUTH_URL=https://your-production-domain.vercel.app
+NEXTAUTH_URL=https://club.spraiandprai.com
 NEXTAUTH_SECRET=your-secure-secret-string
 GOOGLE_CLIENT_ID=your-google-oauth-client-id
 GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
@@ -38,10 +38,12 @@ PUSHER_SECRET=your-pusher-secret
 PUSHER_CLUSTER=your-pusher-cluster
 ```
 
+In [Google Auth Platform](https://console.cloud.google.com/auth/clients), add `https://club.spraiandprai.com/api/auth/callback/google` under **Authorized redirect URIs** on the web client. Google requires the entire callback URL to match. Keep separate entries for any other active environments.
+
 ### Invitation email
 
 1. [Verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and create a sending key for that domain.
-2. Set `RESEND_API_KEY` and `INVITE_EMAIL_FROM` in Vercel’s production environment. Use a bare sender address such as `invites@your-domain.example`. The app adds `HighlightClub` as the sender name. Keep both variables server-side. Set `NEXTAUTH_URL` to the application’s HTTPS origin, currently `https://knotion.vercel.app`.
+2. Set `RESEND_API_KEY` and `INVITE_EMAIL_FROM=invites@club.spraiandprai.com` in Vercel’s production environment. The app adds `HighlightClub` as the sender name. Keep both variables server-side. Invitation links use the HTTPS origin in `NEXTAUTH_URL`.
 3. Redeploy to pick up the settings. Leave the key unset on previews and local machines unless deliberately testing delivery. Without a sender, the app still saves invitations in Inbox and offers a link to copy.
 
 New article, discussion and collection invitations automatically email addresses that have no HighlightClub account. The invited reader must sign in with that Google account and accept. Existing readers receive their invites in Inbox. Editing permissions, sharing within an existing group, reopening a link or enabling email later sends no mail.

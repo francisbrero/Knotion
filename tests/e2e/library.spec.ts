@@ -1,6 +1,83 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, signIn, googleSignIn } from "./fixtures";
 
+test("privacy and support are public and reachable from the account menu", async ({
+  page,
+  db,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/");
+  const privacy = page.getByRole("link", { name: "Privacy", exact: true });
+  await privacy.click();
+  await expect(page).toHaveURL("/privacy");
+  await expect(
+    page.getByRole("heading", { name: "Privacy policy" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Limited use" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Google" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "private support" }).click();
+  await expect(page).toHaveURL("/support#privacy");
+  await expect(
+    page.getByRole("heading", { name: "Private support" }),
+  ).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Google" }),
+  ).toBeVisible();
+  await signIn(page.context(), db);
+  await page.reload();
+  await page.getByRole("button", { name: "Account and tools" }).click();
+  await privacy.click();
+  await expect(
+    page.getByRole("heading", { name: "Privacy policy" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "HighlightClub home" }).click();
+  await expect(page).toHaveURL("/dashboard");
+  await expect(page.getByText("Your reading list is empty")).toBeVisible();
+});
+
+test("the free Chrome guide and web alternative work without a session", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Chrome extension" }).click();
+  await expect(page).toHaveURL("/chrome");
+  await expect(
+    page.getByRole("heading", { name: "HighlightClub for Chrome" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Download ZIP" }),
+  ).toHaveAttribute(
+    "href",
+    "https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip",
+  );
+  await expect(page.getByLabel("Chrome extensions address")).toHaveValue(
+    "chrome://extensions",
+  );
+  await expect(
+    page.getByRole("link", { name: "Save to HighlightClub" }),
+  ).toHaveAttribute("href", /^javascript:/);
+  await expect(page.getByRole("link", { name: "Watch demo" })).toHaveAttribute(
+    "href",
+    "/highlightclub-sharing.mp4",
+  );
+  await page.setViewportSize({ width: 320, height: 680 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await page.getByRole("link", { name: "web app" }).click();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Google" }),
+  ).toBeVisible();
+});
+
 test("Google sign-in creates an account and signing out ends the session", async ({
   page,
   db,
@@ -156,7 +233,7 @@ test("the bookmarklet encodes a page and deleting the saved link requires confir
   await page.getByText("Save from your browser").click();
   await expect(
     page.getByRole("link", { name: "HighlightClub Chrome extension" }),
-  ).toHaveAttribute("href", /extension\/README\.md#install-or-update$/);
+  ).toHaveAttribute("href", "/chrome");
   const bookmark = await page
     .getByRole("link", { name: "Save to HighlightClub" })
     .getAttribute("href");

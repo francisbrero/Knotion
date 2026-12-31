@@ -2,14 +2,18 @@
 
 Use the same Chrome profile for the extension and the signed-in HighlightClub web app. The service worker sends the existing session cookie to the configured app origin. There is no separate sign-in token to copy.
 
+[Chrome setup and demo](https://club.spraiandprai.com/chrome) · [Privacy policy](https://club.spraiandprai.com/privacy) · [Support](https://club.spraiandprai.com/support)
+
 ## Install or update
+
+This is an unpacked developer build for local testing. Load only code you trust and update it manually. To read together without installing anything, open a saved article on the web and use **Add highlight** and **Share highlight**.
 
 1. Sign in to [HighlightClub](https://club.spraiandprai.com) in Chrome. Use the same Google account you used for Knotion.
 2. [Download the Chrome extension](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) and unzip it into a folder you’ll keep. If you already installed the unpacked extension, replace the files in its existing folder to keep your local settings.
 3. Open `chrome://extensions` and enable **Developer mode**. For a new install, click **Load unpacked** and select the folder containing `manifest.json`. For an update, click **Reload** on the existing extension. The name should now be **HighlightClub**.
 4. Refresh any open articles, select a passage, and click **Highlight**.
 
-![The Chrome extension showing a selected passage, a private note field and a collection picker](../design/Margins-clipper.png)
+[![A HighlightClub discussion attached to a sentence on the original page](../public/chrome-discussion.png)](https://club.spraiandprai.com/highlightclub-sharing.mp4)
 
 ## Build for development
 
@@ -29,6 +33,10 @@ pnpm extension:build https://club.spraiandprai.com
 ```
 
 Rebuild with the default command before committing `extension/dist`.
+
+## Package a release
+
+Run `pnpm extension:package` at the repository root with the `zip` utility installed. This produces `build/highlightclub-chrome.zip` for the production site in a clean staging directory and preserves the local `extension/dist`. Extract and test this ZIP in a separate Chrome profile before uploading the same file to the Chrome Web Store or GitHub Releases.
 
 ## On a page
 

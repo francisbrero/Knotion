@@ -4,7 +4,7 @@
 
 [Open HighlightClub](https://club.spraiandprai.com) · [Read together](#read-together) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
 
-HighlightClub was previously called Knotion. Your library and discussions carry over when you sign in with the same Google account. [Update the Chrome extension](extension/README.md#install-or-update) to use the new address. The walkthrough and some screenshots still show the original name.
+HighlightClub was previously called Knotion. Your library and discussions carry over when you sign in with the same Google account. [Update the Chrome extension](https://club.spraiandprai.com/chrome) to use the new address. The earlier Library walkthrough and mobile preview still show the original name.
 
 ## Read together
 
@@ -19,7 +19,9 @@ HighlightClub was previously called Knotion. Your library and discussions carry 
 
 ## Walkthrough
 
-[Watch the 26-second walkthrough](https://club.spraiandprai.com/margins-walkthrough.mp4) to see how to undo an archive, revisit a highlight, and reply to a thread in the full-page Inbox.
+[Watch two readers discuss a passage](https://club.spraiandprai.com/highlightclub-sharing.mp4) from the first invitation to a reply in Inbox. The demo uses sample accounts.
+
+The [earlier Library walkthrough](https://club.spraiandprai.com/margins-walkthrough.mp4) shows how to undo an archive, revisit a highlight and reply to a thread in the full-page Inbox.
 
 <a href="https://club.spraiandprai.com/margins-walkthrough.mp4">
   <picture>
@@ -32,9 +34,11 @@ HighlightClub was previously called Knotion. Your library and discussions carry 
 
 Save a page from the Chrome toolbar, or select a passage and click **Highlight**. Add a note and check who can see it before you save.
 
-[Download ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) · [Installation guide](extension/README.md#install-or-update)
+[Chrome setup and web app options](https://club.spraiandprai.com/chrome) · [Download developer ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) · [Privacy](https://club.spraiandprai.com/privacy) · [Support](https://club.spraiandprai.com/support)
 
-![The Chrome clipper shows the selected passage, a note field, a collection picker and who can see the highlight.](design/Margins-clipper.png)
+The unpacked build is for local testing with Developer mode and manual updates. Readers can also highlight, share and reply in the web app without installing anything.
+
+[![Two readers discussing a highlighted sentence on the original article in Chrome.](public/chrome-discussion.png)](https://club.spraiandprai.com/highlightclub-sharing.mp4)
 
 ## Mobile preview
 

@@ -1,6 +1,6 @@
 {
   "name": "knotion",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,6 +15,7 @@
     "db:reset": "prisma migrate reset",
     "dev": "next dev --turbo",
     "extension:build": "node extension/build.js",
+    "extension:package": "node extension/build.js https://club.spraiandprai.com --zip",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "postinstall": "prisma generate",

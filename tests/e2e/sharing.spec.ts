@@ -1,5 +1,22 @@
 import { test, expect, signIn, liveUpdates } from "./fixtures";
 
+test("live updates require a session and the reader’s own private channel", async ({
+  page,
+  db,
+  guest,
+}) => {
+  const subscribe = (id: string) =>
+    page.request.post("/api/pusher/auth", {
+      form: { socket_id: "1.2", channel_name: "private-user-" + id },
+    });
+  expect((await subscribe(guest.id)).status()).toBe(401);
+  const owner = await signIn(page.context(), db);
+  expect((await subscribe(guest.id)).status()).toBe(403);
+  const own = await subscribe(owner.id);
+  expect(own.status()).toBe(200);
+  expect(own.headers()["cache-control"]).toBe("no-store");
+});
+
 test("viewers need to accept an invitation and lose access on removal", async ({
   page,
   db,
@@ -33,7 +50,9 @@ test("viewers need to accept an invitation and lose access on removal", async ({
     .click();
   await dialog.getByLabel("Secret plans · Private").check();
   await dialog.getByLabel("Design studio · Shared").check();
-  await expect(dialog.getByText(/People in shared collections/)).toBeVisible();
+  await expect(
+    dialog.getByText(/Invited readers can see the link/),
+  ).toBeVisible();
   await dialog.getByRole("button", { name: "Save link" }).click();
   await page.getByRole("heading", { name: "Selected reading" }).click();
   await expect(
@@ -46,7 +65,7 @@ test("viewers need to accept an invitation and lose access on removal", async ({
   await expect(denied).toBeVisible();
   const subscribed = await liveUpdates(reader.context());
   await reader.goto("/inbox");
-  await subscribed("user-" + guest.id);
+  await subscribed("private-user-" + guest.id);
   await reader.getByRole("button", { name: "Accept" }).click();
   await reader.getByRole("heading", { name: "Selected reading" }).click();
   await expect(reader.getByText("You have view-only access.")).toBeVisible();
@@ -106,8 +125,7 @@ test("a shared reply arrives live and the owner responds from the mobile Inbox",
   const subscribed = await liveUpdates(page.context());
   await page.goto("/dashboard/" + link.id);
   await expect(page.getByText("What do you think?")).toBeVisible();
-  await subscribed("link-" + link.id);
-  await subscribed("user-" + ownerId);
+  await subscribed("private-user-" + ownerId);
 
   const reader = guest.page;
   await reader.goto("/dashboard/" + link.id);

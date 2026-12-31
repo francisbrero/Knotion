@@ -10,11 +10,15 @@ import {
 import {
   accessible,
   browseInput,
+  highlightFilter,
   linkFilter,
   linkSelect,
   pagination,
 } from "../reading";
+import { audienceLabel, canComment, isShared } from "~/lib/article";
 import { metadataFor } from "~/server/metadata";
+import { notifyUsers } from "~/server/events";
+import { audienceIds, audienceSelect, collectionReaders } from "../audience";
 
 const webUrl = z
   .string()
@@ -104,6 +108,15 @@ async function organize(
   }
 }
 
+const articleById = protectedById.use(async ({ ctx, input, next }) => {
+  const { user } = ctx;
+  const article = await ctx.db.link.findFirst({
+    where: { id: input.id, ...accessible(user) },
+    select: linkSelect(user),
+  });
+  return next({ ctx: { article } });
+});
+
 const addLink = (reuse: boolean) =>
   protectedProcedure.input(fields).mutation(async ({ ctx, input }) => {
     const ownerId = ctx.user.id;
@@ -120,7 +133,7 @@ const addLink = (reuse: boolean) =>
       );
     }
     const meta = await metadataFor(input.url);
-    return ctx.db.$transaction(async (tx) => {
+    const { saved, readers } = await ctx.db.$transaction(async (tx) => {
       const link = await tx.link.create({
         data: {
           url: input.url,
@@ -135,11 +148,60 @@ const addLink = (reuse: boolean) =>
         },
       });
       await organize(tx, link.id, ownerId, input);
-      return link;
+      const readers =
+        input.collectionIds?.length || input.collectionId
+          ? await collectionReaders(tx, {
+              ownerId,
+              links: { some: { linkId: link.id } },
+            })
+          : [];
+      return { saved: link, readers };
     });
+    await notifyUsers(readers, "collection-updated");
+    return saved;
   });
 
 export const linksRouter = createTRPCRouter({
+  // The clipper must distinguish a personal save from each shared discussion
+  // of the same URL. Never silently pick another reader's copy as a write target.
+  forPage: protectedProcedure
+    .input(z.object({ url: webUrl, highlights: z.boolean().optional() }))
+    .query(async ({ ctx, input }) => {
+      const { user } = ctx;
+      const items = await ctx.db.link.findMany({
+        where: { url: samePage(input.url), ...accessible(user) },
+        select: {
+          ...linkSelect(user),
+          tags: false,
+          comments: input.highlights
+            ? {
+                where: highlightFilter,
+                select: {
+                  id: true,
+                  quote: true,
+                  text: true,
+                  rangeSelector: true,
+                  rangeStart: true,
+                  rangeEnd: true,
+                  author: { select: { name: true } },
+                },
+              }
+            : false,
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      });
+      return items.map((item) => ({
+        id: item.id,
+        owned: item.ownerId === user.id,
+        owner: item.owner.name,
+        archived: !!item.archivedAt,
+        commentCount: item._count.comments,
+        shared: isShared(item),
+        audience: audienceLabel(item),
+        canComment: canComment(item, user.id),
+        highlights: input.highlights ? item.comments : undefined,
+      }));
+    }),
   getByUrl: protectedProcedure
     .input(z.object({ url: webUrl, optional: z.boolean().optional() }))
     .query(async ({ ctx, input }) => {
@@ -182,18 +244,15 @@ export const linksRouter = createTRPCRouter({
       ]);
       return { ...page(rows), total };
     }),
-  getById: protectedById.query(async ({ ctx, input }) => {
-    const { user } = ctx;
-    const link = await ctx.db.link.findFirst({
-      where: { id: input.id, ...accessible(user) },
-      select: linkSelect(user),
-    });
-    if (!link)
+  // A copied URL can be opened before accepting an invitation.
+  open: articleById.query(({ ctx }) => ctx.article),
+  getById: articleById.query(({ ctx }) => {
+    if (!ctx.article)
       fail(
         "NOT_FOUND",
         "This link is unavailable or hasn’t been shared with you.",
       );
-    return link;
+    return ctx.article;
   }),
   update: protectedProcedure
     .input(fields.partial().merge(idInput))
@@ -202,7 +261,7 @@ export const linksRouter = createTRPCRouter({
       const where = { id: input.id, ownerId };
       const old = await ctx.db.link.findUnique({
         where,
-        select: { url: true },
+        select: { url: true, ...audienceSelect },
       });
       if (!old) fail("NOT_FOUND", "Link not found");
       const moved = !!input.url && input.url !== old.url;
@@ -218,7 +277,7 @@ export const linksRouter = createTRPCRouter({
       }
       const meta =
         moved && input.url ? await metadataFor(input.url) : undefined;
-      return ctx.db.$transaction(async (tx) => {
+      const { link, readers } = await ctx.db.$transaction(async (tx) => {
         const link = await tx.link.update({
           where,
           data: {
@@ -235,8 +294,22 @@ export const linksRouter = createTRPCRouter({
           },
         });
         await organize(tx, link.id, ownerId, input);
-        return link;
+        const current = await tx.link.findUniqueOrThrow({
+          where,
+          select: audienceSelect,
+        });
+        // Readers who just lost their last grant must also refresh.
+        const readers = await audienceIds(tx, {
+          ...current,
+          collections: [...old.collections, ...current.collections],
+        });
+        return { link, readers };
       });
+      await notifyUsers(
+        readers.filter((id) => id !== ownerId),
+        "collection-updated",
+      );
+      return link;
     }),
   archive: protectedProcedure
     .input(idInput.extend({ archived: z.boolean() }))
@@ -250,10 +323,24 @@ export const linksRouter = createTRPCRouter({
       return updated;
     }),
   delete: protectedById.mutation(async ({ ctx, input }) => {
-    const result = await ctx.db.link.deleteMany({
-      where: { id: input.id, ownerId: ctx.user.id },
+    const where = { id: input.id, ownerId: ctx.user.id };
+    const readers = await ctx.db.$transaction(async (tx) => {
+      const article = await tx.link.findUnique({
+        where,
+        select: {
+          ...audienceSelect,
+          invitations: { select: { inviteeEmail: true } },
+        },
+      });
+      if (!article) fail("NOT_FOUND", "Link not found.");
+      const readers = await audienceIds(tx, article);
+      await tx.link.delete({ where });
+      return readers;
     });
-    if (!result.count) fail("NOT_FOUND", "Link not found.");
+    await notifyUsers(
+      readers.filter((id) => id !== where.ownerId),
+      "collection-updated",
+    );
     return { success: true };
   }),
 });

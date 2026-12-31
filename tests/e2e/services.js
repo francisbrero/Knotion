@@ -44,6 +44,24 @@ const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   max: 1,
 });
+// The app talks to the real API endpoint through a local interceptor. Keep
+// messages inside this test run's disposable database for the browser tests.
+await pool.query(
+  "CREATE TABLE IF NOT EXISTS test_mail (payload jsonb, delivery_key text)",
+);
+nock("https://api.resend.com", {
+  reqheaders: { authorization: "Bearer e2e-resend" },
+})
+  .persist()
+  .post("/emails")
+  .reply(200, async function (_path, body) {
+    await pool.query("INSERT INTO test_mail VALUES ($1, $2)", [
+      JSON.stringify(body),
+      this.req.headers["idempotency-key"],
+    ]);
+    return { id: "local-delivery" };
+  });
+
 nock("https://api-us3.pusher.com")
   .persist()
   .post("/apps/e2e/events")

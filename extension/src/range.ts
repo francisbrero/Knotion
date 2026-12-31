@@ -43,36 +43,86 @@ function find(value: string) {
   ).singleNodeValue;
 }
 
-export function restore(json: string, quote: string | null) {
+function fromSelector(json: string, quote: string | null) {
   try {
     const data: ReturnType<typeof serialize> = JSON.parse(json);
     const from = find(data.startContainer);
     const to = find(data.endContainer);
-    if (from && to) {
-      const range = document.createRange();
-      range.setStart(from, data.startOffset);
-      range.setEnd(to, data.endOffset);
-      if (!range.collapsed && (!quote || range.toString().trim() === quote))
-        return range;
-    }
+    if (!from || !to) return;
+    const range = document.createRange();
+    range.setStart(from, data.startOffset);
+    range.setEnd(to, data.endOffset);
+    if (!range.collapsed && (!quote || range.toString().trim() === quote))
+      return range;
   } catch {
     // Old or changed markup may no longer resolve.
   }
-  // Reattach an exact phrase in a single text node only if it is unambiguous.
-  if (!quote || !document.body) return;
+}
+
+// Build once per restore, and only if a selector is missing or stale.
+// A quoted phrase can cross inline elements such as emphasis or links.
+function indexText() {
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  let found: Range | undefined;
+  const nodes: { node: Node; offset: number }[] = [];
+  let text = "";
   while (walk.nextNode()) {
     const node = walk.currentNode;
-    if (node.parentElement?.closest("script,style,textarea,[contenteditable]"))
+    if (
+      node.parentElement?.closest(
+        "script,style,noscript,textarea,[contenteditable],[hidden]",
+      )
+    ) {
+      text += "\0";
       continue;
-    const text = node.nodeValue ?? "";
-    const offset = text.indexOf(quote);
-    if (offset < 0) continue;
-    if (found || text.lastIndexOf(quote) !== offset) return;
-    found = document.createRange();
-    found.setStart(node, offset);
-    found.setEnd(node, offset + quote.length);
+    }
+    if (!node.nodeValue) continue;
+    nodes.push({ node, offset: text.length });
+    text += node.nodeValue;
   }
-  return found;
+  return { text, nodes };
+}
+
+type Anchor = {
+  rangeSelector: string | null;
+  quote: string | null;
+  rangeStart: number | null;
+  rangeEnd: number | null;
+};
+
+export function rangeFinder() {
+  let page: ReturnType<typeof indexText> | undefined;
+  return ({
+    rangeSelector,
+    quote,
+    rangeStart: start,
+    rangeEnd: end,
+  }: Anchor) => {
+    if (rangeSelector) {
+      const saved = fromSelector(rangeSelector, quote);
+      if (saved) return saved;
+    }
+    if (!quote || !document.body) return;
+    page ??= indexText();
+    const { text, nodes } = page;
+    const offset = text.indexOf(quote);
+    // Never put a discussion on an ambiguous occurrence of a phrase.
+    if (offset < 0 || text.lastIndexOf(quote) !== offset) return;
+    // Only pasted passages store offsets relative to the entire excerpt.
+    const limited =
+      !rangeSelector &&
+      start != null &&
+      end != null &&
+      start >= 0 &&
+      start < end &&
+      end <= quote.length;
+    const a = offset + (limited ? start : 0);
+    const b = offset + (limited ? end : quote.length);
+    const from = nodes.findLast((n) => n.offset <= a);
+    const to = nodes.findLast((n) => n.offset < b);
+    if (!from || !to) return;
+    const range = document.createRange();
+    range.setStart(from.node, a - from.offset);
+    range.setEnd(to.node, b - to.offset);
+    return range;
+  };
 }

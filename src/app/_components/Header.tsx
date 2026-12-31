@@ -32,8 +32,12 @@ export function Header() {
   const invites = api.collections.incoming.useQuery(undefined, {
     refetchInterval: 60000,
   });
+  const articles = api.sharing.incoming.useQuery(undefined, {
+    refetchInterval: 60000,
+  });
   const unread =
     (count.data?.count ?? 0) +
+    (articles.data?.length ?? 0) +
     (invites.data?.filter((i) => !i.acceptedAt).length ?? 0);
   useInboxUpdates(user.id);
   return (

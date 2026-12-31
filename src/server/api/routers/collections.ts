@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { notifyUser } from "~/server/events";
+import { notifyUsers } from "~/server/events";
+import { deliverInvitation } from "~/server/invitations";
+import { collectionReaders, readerIds } from "../audience";
+import { readerEmail } from "../reading";
 import {
   protectedById,
   createTRPCRouter,
@@ -79,9 +82,15 @@ export const collectionsRouter = createTRPCRouter({
       return updated;
     }),
   delete: protectedById.mutation(async ({ ctx, input }) => {
-    await ctx.db.collection.delete({
+    const collection = await ctx.db.collection.delete({
       where: { id: input.id, ownerId: ctx.user.id },
+      select: { invitations: { select: { inviteeEmail: true } } },
     });
+    const readers = await readerIds(
+      ctx.db,
+      collection.invitations.map((i) => i.inviteeEmail),
+    );
+    await notifyUsers(readers, "collection-updated");
     return { success: true };
   }),
   addLink: protectedProcedure
@@ -99,18 +108,30 @@ export const collectionsRouter = createTRPCRouter({
         }),
       ]);
       if (!collection || !link) missing();
-      return ctx.db.linkCollection.upsert({
+      const readers = await collectionReaders(ctx.db, {
+        id: input.collectionId,
+        ownerId,
+      });
+      const membership = await ctx.db.linkCollection.upsert({
         where: { linkId_collectionId: input },
         create: input,
         update: {},
       });
+      await notifyUsers(readers, "collection-updated");
+      return membership;
     }),
   removeLink: protectedProcedure
     .input(membership)
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.linkCollection.deleteMany({
-        where: { ...input, collection: { ownerId: ctx.user.id } },
+      const collection = {
+        id: input.collectionId,
+        ownerId: ctx.user.id,
+      };
+      const readers = await collectionReaders(ctx.db, collection);
+      const result = await ctx.db.linkCollection.deleteMany({
+        where: { ...input, collection, link: { ownerId: ctx.user.id } },
       });
+      if (result.count) await notifyUsers(readers, "collection-updated");
       return { success: true };
     }),
 
@@ -129,13 +150,13 @@ export const collectionsRouter = createTRPCRouter({
     .input(
       z.object({
         collectionId: z.string(),
-        email: z.string().trim().email().toLowerCase(),
+        email: z.string().trim().email().max(254).toLowerCase(),
         role: z.enum(["VIEW", "COMMENT"]),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const { user } = ctx;
-      if (input.email === user.email?.toLowerCase())
+      if (input.email === readerEmail(user))
         fail("BAD_REQUEST", "You already own this collection.");
       const invitation = await ctx.db.$transaction(
         async (tx) => {
@@ -154,45 +175,40 @@ export const collectionsRouter = createTRPCRouter({
           };
           if (await tx.invitation.findFirst({ where: target }))
             fail("CONFLICT", "This person has already been invited.");
-          const reader = await tx.user.findUnique({
-            where: { email: input.email },
-            select: { id: true },
-          });
-          const invitation = await tx.invitation.create({
+          return tx.invitation.create({
             data: { ...target, role: input.role },
             select: { id: true },
           });
-          return { ...invitation, reader };
         },
         { isolationLevel: "ReadCommitted" },
       );
-      // Do not tell the sender whether the invited address has an account.
-      if (invitation.reader)
-        await notifyUser(invitation.reader.id, "collection-updated");
-      return { id: invitation.id };
+      await deliverInvitation(ctx, {
+        id: invitation.id,
+        email: input.email,
+        owner: user,
+        kind: "collection",
+      });
+      return invitation;
     }),
   revoke: protectedById.mutation(async ({ ctx, input }) => {
     const where = {
       id: input.id,
       collection: { ownerId: ctx.user.id },
     };
-    const reader = await ctx.db.$transaction(async (tx) => {
+    const readers = await ctx.db.$transaction(async (tx) => {
       const invite = await tx.invitation.findFirst({
         where,
         select: { inviteeEmail: true },
       });
       if (!invite) missing();
       await tx.invitation.deleteMany({ where });
-      return tx.user.findUnique({
-        where: { email: invite.inviteeEmail },
-        select: { id: true },
-      });
+      return readerIds(tx, [invite.inviteeEmail]);
     });
-    if (reader) await notifyUser(reader.id, "collection-updated");
+    await notifyUsers(readers, "collection-updated");
     return { success: true };
   }),
   incoming: protectedProcedure.query(({ ctx }) => {
-    const email = ctx.user.email;
+    const email = readerEmail(ctx.user);
     if (!email) return [];
     return ctx.db.invitation.findMany({
       where: { inviteeEmail: email },
@@ -210,9 +226,14 @@ export const collectionsRouter = createTRPCRouter({
   respond: protectedProcedure
     .input(idInput.extend({ accept: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
-      const email = ctx.user.email;
+      const email = readerEmail(ctx.user);
       if (!email) missing();
       const where = { id: input.id, inviteeEmail: email, acceptedAt: null };
+      const invite = await ctx.db.invitation.findFirst({
+        where,
+        select: { collection: { select: { ownerId: true } } },
+      });
+      if (!invite) missing();
       const result = input.accept
         ? await ctx.db.invitation.updateMany({
             where,
@@ -221,5 +242,9 @@ export const collectionsRouter = createTRPCRouter({
         : await ctx.db.invitation.deleteMany({ where });
       if (!result.count)
         fail("NOT_FOUND", "This invitation is no longer available.");
+      await notifyUsers(
+        [invite.collection.ownerId, ctx.user.id],
+        "collection-updated",
+      );
     }),
 });

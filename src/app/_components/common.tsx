@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { RouterOutputs } from "~/trpc/react";
+import { audienceLabel, isShared } from "~/lib/article";
+import { brandIcon, productName } from "~/lib/brand";
 
 export type Article = RouterOutputs["links"]["getById"];
 export type Note = RouterOutputs["comment"]["getByLinkId"][number];
@@ -48,19 +50,29 @@ export function title(item: Source) {
 }
 export function Brand() {
   return (
-    <Link className="brand" href={home} aria-label="Knotion home">
-      <svg
-        className="compact:h-[25px] compact:w-[23px] mt-[-5px] text-[#bd452c]"
-        viewBox="0 0 32 32"
-        aria-hidden="true"
-        fill="currentColor"
-        width="25"
-        height="28"
-      >
-        <path d="M2 3.8Q2 2 3.8 2H11v23.3L6.5 30 2 25.3ZM13.2 12.4l9.4-10.3H32L19.8 15.9 32 29.7H21.4l-8.2-9.4Z" />
-      </svg>
-      Knotion
+    <Link className="brand" href={home} aria-label={`${productName} home`}>
+      <Image
+        src={brandIcon}
+        alt=""
+        width={29}
+        height={29}
+        unoptimized
+        className="mt-[-4px] size-[1em] shrink-0"
+      />
+      {productName}
     </Link>
+  );
+}
+export function ChromeExtensionLink() {
+  return (
+    <a
+      className="text-accent underline underline-offset-2"
+      href="https://github.com/francisbrero/Knotion/blob/master/extension/README.md#install-or-update"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {productName} Chrome extension
+    </a>
   );
 }
 export function Original({
@@ -74,6 +86,7 @@ export function Original({
   return (
     <a
       className="out"
+      data-knotion-original=""
       href={item.url}
       target="_blank"
       rel="noopener noreferrer"
@@ -152,7 +165,7 @@ export function Avatar({
       style={{ width: size, height: size, fontSize: size * 0.38 }}
     >
       <Picture src={person.image} size={size}>
-        {initials?.length ? initials : "K"}
+        {initials?.length ? initials : productName[0]}
       </Picture>
     </span>
   );
@@ -180,31 +193,24 @@ export function When({ date }: { date: Date }) {
     </time>
   );
 }
-export function isShared(c: {
-  visibility: string;
-  _count: { invitations: number };
+export function Audience({
+  link,
+  startedPrivate = false,
+}: {
+  link: Article;
+  startedPrivate?: boolean;
 }) {
-  return c.visibility === "SHARED" || c._count.invitations > 0;
-}
-export function sharedWith(link: Article) {
-  return link.collections.filter(({ collection }) => isShared(collection));
-}
-export function Audience({ link }: { link: Article }) {
-  const shared = sharedWith(link);
+  if (startedPrivate && isShared(link))
+    return (
+      <label className="audience review-audience">
+        <input type="checkbox" required />
+        This article is now shared. Allow invited readers to see this draft.
+      </label>
+    );
   return (
     <span className="audience">
-      {shared.length ? (
-        <>
-          <UsersRound size={14} />
-          Shared with{" "}
-          {shared.map(({ collection }) => collection.name).join(", ")}
-        </>
-      ) : (
-        <>
-          <LockKeyhole size={14} />
-          Only you
-        </>
-      )}
+      {isShared(link) ? <UsersRound size={14} /> : <LockKeyhole size={14} />}
+      {audienceLabel(link)}
     </span>
   );
 }

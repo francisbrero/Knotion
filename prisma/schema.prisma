@@ -30,6 +30,7 @@ model User {
     collections   Collection[]    @relation("UserCollections")
     comments      Comment[]       @relation("UserComments")
     notifications Notification[]  @relation("UserNotifications")
+    sentShares    Notification[]  @relation("DiscussionSender")
     tags          Tag[]           @relation("UserTags")
     createdAt     DateTime  @default(now())
     updatedAt     DateTime  @updatedAt
@@ -88,6 +89,7 @@ model Link {
     collections LinkCollection[]
     tags        LinkTag[]
     comments    Comment[]
+    invitations LinkInvitation[]
 
     @@index([ownerId])
     @@index([url], type: Hash) // Hash, not B-tree: B-tree entries cap at ~2.7 KB and URLs can be longer
@@ -172,6 +174,7 @@ model Comment {
     parentId      String?
     parent        Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
     replies       Comment[] @relation("CommentReplies")
+    invitations   LinkInvitation[]
 
     @@index([linkId])
     @@index([authorId])
@@ -194,6 +197,36 @@ model Invitation {
     @@index([inviteeEmail])
 }
 
+// A direct invitation grants access to this article only. The optional
+// comment is the starting point in the discussion, never a separate grant.
+model LinkInvitation {
+    id           String    @id @default(cuid())
+    linkId       String
+    link         Link      @relation(fields: [linkId], references: [id], onDelete: Cascade)
+    inviteeEmail String
+    role         String    // VIEW or COMMENT
+    focusId      String?
+    focus        Comment?  @relation(fields: [focusId], references: [id], onDelete: SetNull)
+    message      String?
+    acceptedAt   DateTime?
+    createdAt    DateTime  @default(now())
+    updatedAt    DateTime  @updatedAt
+
+    @@unique([linkId, inviteeEmail])
+    @@index([inviteeEmail, acceptedAt])
+    @@index([focusId])
+}
+
+// Short-lived counters survive a revoke and re-invite. Keys contain a
+// digest instead of storing a second copy of the recipient address.
+model InvitationEmailLimit {
+    key       String   @id
+    count     Int      @default(1)
+    expiresAt DateTime
+
+    @@index([expiresAt])
+}
+
 model Notification {
     id        String    @id @default(cuid())
     type      String    // COMMENT, REPLY, MENTION, etc.
@@ -205,7 +238,11 @@ model Notification {
     // Relationships
     userId    String
     user      User      @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+    // A reader sharing an existing discussion may differ from its author.
+    senderId  String?
+    sender    User?     @relation("DiscussionSender", fields: [senderId], references: [id], onDelete: SetNull)
 
     @@index([userId])
+    @@index([senderId])
     @@index([isRead])
 }

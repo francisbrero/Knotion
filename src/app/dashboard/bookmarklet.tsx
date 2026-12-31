@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { Bookmark } from "lucide-react";
+import { productName } from "~/lib/brand";
+import { ChromeExtensionLink } from "../_components/common";
 
 export function Bookmarklet() {
   const ref = useRef<HTMLAnchorElement>(null);
@@ -16,8 +18,10 @@ export function Bookmarklet() {
     <details className="shortcuts">
       <summary>Save from your browser</summary>
       <p>
-        Highlight passages with the Knotion Chrome extension, or drag this link
-        to your bookmarks bar to save a page.
+        <span>
+          Highlight passages with the <ChromeExtensionLink />, or drag the
+          button below to your bookmarks bar to save a page.
+        </span>
       </p>
       <a
         className="secondary"
@@ -26,7 +30,7 @@ export function Bookmarklet() {
         onClick={(e) => e.preventDefault()}
       >
         <Bookmark size={16} />
-        Save to Knotion
+        Save to {productName}
       </a>
     </details>
   );

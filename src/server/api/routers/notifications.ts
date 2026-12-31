@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+import type { Session } from "next-auth";
 import { z } from "zod";
 import {
   protectedById,
@@ -17,6 +19,11 @@ const noticeSelect = {
   isRead: true,
 } as const;
 
+const messageSelect = {
+  ...noticeSelect,
+  sender: { select: { name: true, image: true } },
+} as const;
+
 const preview = {
   id: true,
   text: true,
@@ -24,6 +31,51 @@ const preview = {
   author: { select: { name: true, image: true } },
   link: { select: { id: true, title: true, url: true } },
 } as const;
+
+type Notice = Prisma.NotificationGetPayload<{ select: typeof messageSelect }>;
+
+// A notification is a pointer, never a grant. Resolve both kinds of pointer
+// under current access rules on every read, including old Inbox deep links.
+async function withPreviews(
+  db: Prisma.TransactionClient,
+  user: Session["user"],
+  notices: Notice[],
+) {
+  const articles: string[] = [];
+  const comments: string[] = [];
+  for (const notice of notices) {
+    (notice.type === "ARTICLE_SHARED" ? articles : comments).push(
+      notice.entityId,
+    );
+  }
+  const [links, notes] = await Promise.all([
+    articles.length
+      ? db.link.findMany({
+          where: { id: { in: articles }, ...accessible(user) },
+          select: { ...preview.link.select, description: true },
+        })
+      : [],
+    comments.length
+      ? db.comment.findMany({
+          where: { id: { in: comments }, link: accessible(user) },
+          select: preview,
+        })
+      : [],
+  ]);
+  const byLink = new Map(links.map((link) => [link.id, link]));
+  const byNote = new Map(notes.map((note) => [note.id, note]));
+  return notices.map((notice) => {
+    const whole = notice.type === "ARTICLE_SHARED";
+    const article = whole ? (byLink.get(notice.entityId) ?? null) : null;
+    const comment = whole ? null : (byNote.get(notice.entityId) ?? null);
+    return {
+      ...notice,
+      article,
+      comment,
+      sender: article || comment ? notice.sender : null,
+    };
+  });
+}
 
 export const notificationsRouter = createTRPCRouter({
   list: protectedProcedure
@@ -44,25 +96,12 @@ export const notificationsRouter = createTRPCRouter({
         },
         ...args,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: noticeSelect,
+        select: messageSelect,
       });
       const { items: notifications, nextCursor } = page(rows);
-      const comments = notifications.length
-        ? await ctx.db.comment.findMany({
-            where: {
-              id: { in: notifications.map((n) => n.entityId) },
-              link: accessible(user),
-            },
-            select: preview,
-          })
-        : [];
-      const byId = new Map(comments.map((c) => [c.id, c]));
       return {
         nextCursor,
-        notifications: notifications.map((n) => ({
-          ...n,
-          comment: byId.get(n.entityId) ?? null,
-        })),
+        notifications: await withPreviews(ctx.db, user, notifications),
       };
     }),
 
@@ -70,14 +109,11 @@ export const notificationsRouter = createTRPCRouter({
     const { user } = ctx;
     const notice = await ctx.db.notification.findFirst({
       where: { id: input.id, userId: user.id },
-      select: noticeSelect,
+      select: messageSelect,
     });
     if (!notice) fail("NOT_FOUND", "Message not found.");
-    const comment = await ctx.db.comment.findFirst({
-      where: { id: notice.entityId, link: accessible(user) },
-      select: preview,
-    });
-    return { ...notice, comment };
+    const [message] = await withPreviews(ctx.db, user, [notice]);
+    return message!;
   }),
 
   count: protectedProcedure.query(async ({ ctx }) => ({

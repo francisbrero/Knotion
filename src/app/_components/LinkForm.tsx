@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { api } from "~/trpc/react";
-import { isShared, type Article } from "./common";
+import type { Article } from "./common";
 import { Form, type Field } from "./Form";
 
 export function useRefreshLibrary() {
@@ -10,6 +10,10 @@ export function useRefreshLibrary() {
   return ({ deleted = false } = {}) =>
     Promise.all([
       utils.links.library.invalidate(),
+      utils.links.open.invalidate(
+        undefined,
+        deleted ? { refetchType: "none" } : undefined,
+      ),
       utils.links.getById.invalidate(
         undefined,
         deleted ? { refetchType: "none" } : undefined,
@@ -50,9 +54,12 @@ export function LinkForm({
   const [validation, setValidation] = useState("");
   const choices = folders.data?.map((c) => ({
     ...c,
-    access: c.visibility === "SHARED" ? "Shared" : "Private",
+    access:
+      c.visibility === "SHARED" || c._count.invitations ? "Shared" : "Private",
   }));
-  const shared = choices?.some((c) => selected.includes(c.id) && isShared(c));
+  const shared =
+    !!link?._count.invitations ||
+    choices?.some((c) => selected.includes(c.id) && c.access === "Shared");
   const multi = other || selected.length > 1;
   function submit(value: Field) {
     const url = value("url");
@@ -184,8 +191,10 @@ export function LinkForm({
       )}
       {shared && (
         <p className="muted">
-          People in shared collections can read the link, its highlights and the
-          entire discussion.
+          Invited readers can see the link, its highlights and the entire
+          discussion.
+          {!!link?._count.invitations &&
+            " Direct invitations stay in place when you change collections."}
         </p>
       )}
       <label>

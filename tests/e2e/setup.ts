@@ -66,7 +66,7 @@ export default async function setup() {
       "package.json",
       "postcss.config.js",
       "next.config.js",
-      "tests/reading.test.ts",
+      "tests",
     ]) {
       cpSync(path, join(dir, path), { recursive: true });
     }
@@ -113,6 +113,8 @@ export default async function setup() {
       NEXTAUTH_SECRET: randomUUID(),
       GOOGLE_CLIENT_ID: "test-client",
       GOOGLE_CLIENT_SECRET: "test-secret",
+      RESEND_API_KEY: "e2e-resend",
+      INVITE_EMAIL_FROM: "invites@example.test",
       PUSHER_APP_ID: "e2e",
       PUSHER_KEY: "e2e",
       PUSHER_SECRET: "e2e",
@@ -131,7 +133,7 @@ export default async function setup() {
       });
     }
     run(["prisma", "migrate", "deploy"]);
-    run(["exec", "tsx", "--test", "tests/reading.test.ts"], "test");
+    run(["test"], "test");
     run(["build"]);
     const preload = pathToFileURL(resolve("tests/e2e/services.js")).href;
     next = spawn(

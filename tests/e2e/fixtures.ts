@@ -90,9 +90,11 @@ export async function liveUpdates(context: BrowserContext) {
     ws.onMessage((raw) => {
       const { event, data } = JSON.parse(raw.toString()) as {
         event: string;
-        data: { channel: string };
+        data: { channel: string; auth?: string };
       };
       if (event === "pusher:subscribe") {
+        expect(data.channel).toMatch(/^private-user-/);
+        expect(data.auth).toMatch(/^e2e:/);
         channels.add(data.channel);
         send("pusher_internal:subscription_succeeded", "{}", data.channel);
       } else if (event === "pusher:unsubscribe") channels.delete(data.channel);
@@ -116,4 +118,29 @@ export async function liveUpdates(context: BrowserContext) {
     );
   });
   return (name: string) => expect.poll(() => channels.has(name)).toBe(true);
+}
+
+export async function googleSignIn(
+  page: Page,
+  baseURL: string | undefined,
+  code: string,
+) {
+  await page.route("https://auth.example.test/authorize**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get("client_id")).toBe("test-client");
+    expect(params.get("redirect_uri")).toBe(
+      baseURL + "/api/auth/callback/google",
+    );
+    expect(params.get("code_challenge_method")).toBe("S256");
+    const state = params.get("state");
+    if (!state) throw Error("Missing OAuth state");
+    const location = new URL("/api/auth/callback/google", baseURL);
+    location.search = new URLSearchParams({ code, state }).toString();
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<a href="${location.href}">Approve test sign-in</a>`,
+    });
+  });
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await page.getByRole("link", { name: "Approve test sign-in" }).click();
 }

@@ -3,9 +3,19 @@ import superjson from "superjson";
 import { z, ZodError } from "zod";
 import { db } from "~/server/db";
 
-export async function createTRPCContext({ headers }: { headers: Headers }) {
+export type AfterResponse = (task: () => Promise<void>) => void;
+
+export async function createTRPCContext(
+  { headers }: { headers: Headers },
+  afterResponse?: AfterResponse,
+) {
   const { getServerAuthSession } = await import("~/server/auth");
-  return { db, headers, session: await getServerAuthSession() };
+  return {
+    db,
+    headers,
+    session: await getServerAuthSession(),
+    ...(afterResponse && { afterResponse }),
+  };
 }
 
 const t = initTRPC.context<typeof createTRPCContext>().create({

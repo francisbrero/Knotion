@@ -3,26 +3,32 @@ import type { Session } from "next-auth";
 import { z } from "zod";
 type Viewer = Session["user"];
 
-const joined = { acceptedAt: { not: null } };
 const idAndName = { id: true, name: true } as const;
 
-function accepted(user: Viewer) {
-  // A missing email must never turn into an unfiltered Prisma query.
+export function readerEmail(user: Viewer) {
+  const email = user.email?.trim().toLowerCase();
+  return email?.length ? email : null;
+}
+
+// Collection and article invitations use the same rules. An absent email must
+// never turn into an omitted Prisma condition.
+function acceptedBy(user: Viewer, write = false) {
   return {
-    ...joined,
-    inviteeEmail: user.email?.length ? user.email : { in: [] },
+    inviteeEmail: readerEmail(user) ?? { in: [] },
+    acceptedAt: { not: null },
+    ...(write && { role: { in: ["COMMENT", "EDIT"] } }),
   };
 }
 
 function invited(user: Viewer, write = false): Prisma.CollectionWhereInput {
-  const role = write ? { role: { in: ["COMMENT", "EDIT"] } } : {};
-  return { invitations: { some: { ...accepted(user), ...role } } };
+  return { invitations: { some: acceptedBy(user, write) } };
 }
 
 export function accessible(user: Viewer, write = false): Prisma.LinkWhereInput {
   return {
     OR: [
       { ownerId: user.id },
+      { invitations: { some: acceptedBy(user, write) } },
       { collections: { some: { collection: invited(user, write) } } },
     ],
   };
@@ -39,9 +45,21 @@ export function linkSelect(user: Viewer) {
     imageUrl: true,
     author: true,
     ownerId: true,
+    owner: { select: { name: true, image: true } },
     createdAt: true,
     archivedAt: true,
-    _count: { select: { comments: { where: { text: { not: "" } } } } },
+    _count: {
+      select: {
+        comments: { where: { text: { not: "" } } },
+        // Owners must see pending access before writing a note. Guests
+        // receive their own role below, never the size of the invite list.
+        invitations: { where: { link: { ownerId: user.id } } },
+      },
+    },
+    invitations: {
+      where: acceptedBy(user),
+      select: { role: true },
+    },
     tags: {
       where: { tag: { ownerId: user.id } },
       select: { tag: { select: idAndName } },
@@ -53,9 +71,13 @@ export function linkSelect(user: Viewer) {
           select: {
             ...idAndName,
             visibility: true,
-            _count: { select: { invitations: { where: joined } } },
+            _count: {
+              select: {
+                invitations: { where: { collection: { ownerId: user.id } } },
+              },
+            },
             invitations: {
-              where: accepted(user),
+              where: acceptedBy(user),
               select: { role: true },
             },
           },
@@ -64,6 +86,11 @@ export function linkSelect(user: Viewer) {
     },
   } satisfies Prisma.LinkSelect;
 }
+
+export const highlightFilter = {
+  parentId: null,
+  OR: [{ quote: { not: null } }, { rangeSelector: { not: "" } }],
+} satisfies Prisma.CommentWhereInput;
 
 export const commentSelect = {
   id: true,
@@ -113,15 +140,17 @@ export function linkFilter(
       : own,
   ];
   if (input.scope === "shared") {
-    where.push(
-      inCollection({
-        OR: [
-          { ...own, visibility: "SHARED" },
-          { ...own, invitations: { some: joined } },
-          invited(user),
-        ],
-      }),
-    );
+    where.push({
+      OR: [
+        // Guests already passed accessible. Owners also see pending shares.
+        { ownerId: { not: user.id } },
+        { invitations: { some: {} } },
+        inCollection({
+          ...own,
+          OR: [{ visibility: "SHARED" }, { invitations: { some: {} } }],
+        }),
+      ],
+    });
   } else if (!highlights && input.scope !== "all") {
     where.push({
       archivedAt: input.scope === "archive" ? { not: null } : null,

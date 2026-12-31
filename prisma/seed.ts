@@ -39,9 +39,9 @@ try {
     create: {
       id: linkId,
       ownerId,
-      url: "https://github.com/knotion-app/knotion",
-      title: "KNotion GitHub Repository",
-      description: "The official repository for KNotion app",
+      url: "https://github.com/francisbrero/Knotion",
+      title: "HighlightClub on GitHub",
+      description: "Source code and setup instructions for HighlightClub",
     },
   });
   console.log(`Created sample link: ${link.title}`);

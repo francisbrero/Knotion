@@ -4,11 +4,15 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Folder, Highlighter, Pencil, Trash2 } from "lucide-react";
 import { api } from "~/trpc/react";
+import { canComment, isShared } from "~/lib/article";
+import { ArticleInvitation, Share } from "../../_components/Share";
 import { Form } from "../../_components/Form";
 import { ArchiveButton } from "../../_components/Archive";
 import {
   type Article,
+  articlePath,
   Audience,
+  Avatar,
   Cover,
   Empty,
   Failure,
@@ -18,7 +22,6 @@ import {
   Loading,
   Modal,
   Original,
-  sharedWith,
   title,
   withQuery,
 } from "../../_components/common";
@@ -54,7 +57,9 @@ export default function LinkDetailPage() {
   const { user, toast } = useReader();
   const refresh = useRefreshLibrary();
   const close = () => setOverlay(null);
-  const { record, notes, groups } = useDiscussion(id, true);
+  const { record, notes, groups } = useDiscussion(id);
+  const invitations = api.sharing.incoming.useQuery();
+  const invitation = invitations.data?.find((item) => item.linkId === id);
   const link = record.data;
   const remove = api.links.delete.useMutation({
     onSuccess: async () => {
@@ -67,15 +72,36 @@ export default function LinkDetailPage() {
   const ready = record.isSuccess && notes.isSuccess;
   useEffect(() => {
     if (ready && focus && targetRef.current) {
-      const bounds = targetRef.current.getBoundingClientRect();
-      if (bounds.top > window.innerHeight * 0.6)
-        targetRef.current.scrollIntoView({ block: "start" });
+      const section = targetRef.current;
+      const target = section.querySelector(".comment.target") ?? section;
+      if (section.classList.contains("focused")) {
+        const mark = section.querySelector("mark");
+        if (mark) {
+          mark.scrollIntoView({
+            block:
+              mark.getBoundingClientRect().height > window.innerHeight / 2
+                ? "start"
+                : "center",
+          });
+          return;
+        }
+      }
+      target.scrollIntoView({ block: "center" });
     }
   }, [focus, ready]);
-  if (record.isLoading)
+  if (record.isLoading || (!link && invitations.isLoading))
     return (
       <Page ready={false}>
         <Loading label="Loading link…" />
+      </Page>
+    );
+  if (!link && invitation)
+    return (
+      <Page>
+        <section className="invite-landing">
+          <h1>Article invitation</h1>
+          <ArticleInvitation item={invitation} inline />
+        </section>
       </Page>
     );
   if (!link || record.isError)
@@ -90,7 +116,8 @@ export default function LinkDetailPage() {
       </Page>
     );
   const owner = link.ownerId === user.id;
-  const shared = sharedWith(link).length > 0;
+  const shared = isShared(link);
+  const write = canComment(link, user.id);
   const clips = groups.filter((group) => isPassage(group.root));
   const general = groups.filter((group) => !isPassage(group.root));
   const heading = shared ? "Discussion" : "Private notes";
@@ -116,7 +143,16 @@ export default function LinkDetailPage() {
               </button>
             </>
           )}
+          <Share link={link} />
         </div>
+        {invitation && <ArticleInvitation item={invitation} inline />}
+        {!owner && (
+          <div className="shared-by article-owner">
+            <Avatar person={link.owner} size={26} />
+            Shared by {link.owner.name ?? "a reader"} ·{" "}
+            {write ? "Can comment" : "View only"}
+          </div>
+        )}
         <div className="reading-source">
           <div className="phone:contents flex-1">
             <span className="library-meta phone:col-start-1 phone:row-start-1">
@@ -149,7 +185,7 @@ export default function LinkDetailPage() {
               </Link>
             ))}
           </div>
-          {owner && (
+          {write && (
             <button className="flat" onClick={() => setOverlay("quote")}>
               <Highlighter size={16} />
               Add highlight
@@ -164,14 +200,21 @@ export default function LinkDetailPage() {
           </Failure>
         ) : (
           <>
+            {focus && !groups.some(hasTarget) && (
+              <p className="muted" role="status">
+                That discussion is unavailable. You can still read the article
+                below.
+              </p>
+            )}
             {clips.map((group) => (
               <section
                 key={group.root.id}
-                className="passage scroll-m-5 border-t border-[#cfccbf] pb-[30px]"
+                className={`passage scroll-m-5 border-t border-[#cfccbf] pb-[30px] ${group.root.id === focus ? "focused" : ""}`}
                 ref={hasTarget(group) ? targetRef : undefined}
               >
                 <Passage entry={group.root} link={link} />
                 <Discussion
+                  key={hasTarget(group) ? focus : undefined}
                   link={link}
                   groups={[group]}
                   heading={heading}
@@ -185,16 +228,29 @@ export default function LinkDetailPage() {
                 ref={general.some(hasTarget) ? targetRef : undefined}
               >
                 <Discussion
+                  key={general.some(hasTarget) ? focus : undefined}
                   link={link}
                   groups={general}
-                  heading={clips.length ? "Page notes" : heading}
-                  target={focus ?? undefined}
+                  heading={
+                    clips.length
+                      ? shared
+                        ? "Article discussion"
+                        : "Page notes"
+                      : heading
+                  }
+                  target={
+                    general.some(hasTarget) ? (focus ?? undefined) : undefined
+                  }
                 />
               </section>
             )}
-            {clips.length > 0 && !general.length && (
+            {write && clips.length > 0 && !general.length && (
               <details className="text-mid py-2.5">
-                <summary className="font-[540]">Add a note to the page</summary>
+                <summary className="font-[540]">
+                  {shared
+                    ? "Start a discussion about the article"
+                    : "Add a note to the page"}
+                </summary>
                 <Discussion link={link} groups={[]} />
               </details>
             )}
@@ -241,13 +297,33 @@ export default function LinkDetailPage() {
           </div>
         </Modal>
       )}
-      {overlay === "quote" && <AddPassage link={link} close={close} />}
+      {overlay === "quote" && (
+        <AddPassage
+          link={link}
+          close={close}
+          onCreated={(highlightId) => {
+            close();
+            router.replace(articlePath(id, returnTo, highlightId), {
+              scroll: false,
+            });
+          }}
+        />
+      )}
     </Page>
   );
 }
 
-function AddPassage({ link, close }: { link: Article; close: () => void }) {
+function AddPassage({
+  link,
+  close,
+  onCreated,
+}: {
+  link: Article;
+  close: () => void;
+  onCreated: (highlightId: string) => void;
+}) {
   const { toast } = useReader();
+  const [startedPrivate] = useState(() => !isShared(link));
   const [selection, setSelection] = useState<{
     rangeStart: number;
     rangeEnd: number;
@@ -266,13 +342,16 @@ function AddPassage({ link, close }: { link: Article; close: () => void }) {
   };
   const utils = api.useUtils();
   const create = api.comment.create.useMutation({
-    async onSuccess() {
+    onError(error) {
+      if (error.data?.code === "CONFLICT") void utils.links.invalidate();
+    },
+    async onSuccess(comment) {
       await Promise.all([
         utils.comment.invalidate(),
         utils.links.library.invalidate(),
       ]);
       toast("Highlight saved");
-      close();
+      onCreated(comment.id);
     },
   });
   return (
@@ -281,12 +360,13 @@ function AddPassage({ link, close }: { link: Article; close: () => void }) {
         label="Save highlight"
         close={close}
         disabled={create.isPending}
-        error={create.error ? "Enter a passage and try again." : undefined}
+        error={create.error?.message}
         submit={(field) =>
           create.mutate({
             linkId: link.id,
             quote: field("quote"),
             text: field("text"),
+            privateOnly: !isShared(link),
             ...selection,
           })
         }
@@ -299,6 +379,7 @@ function AddPassage({ link, close }: { link: Article; close: () => void }) {
             autoFocus
             name="quote"
             onSelect={(e) => selectWords(e.currentTarget)}
+            onBlur={(e) => selectWords(e.currentTarget)}
             onChange={() => setSelection(undefined)}
             aria-describedby="mark-help"
             maxLength={20000}
@@ -320,7 +401,7 @@ function AddPassage({ link, close }: { link: Article; close: () => void }) {
             placeholder="What stood out?"
           />
         </label>
-        <Audience link={link} />
+        <Audience link={link} startedPrivate={startedPrivate} />
       </Form>
     </Modal>
   );

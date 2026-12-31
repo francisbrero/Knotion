@@ -17,10 +17,11 @@ import {
   UsersRound,
 } from "lucide-react";
 import { api, type RouterInputs } from "~/trpc/react";
-import { useDiscussionUpdates } from "~/lib/pusher";
+import { canComment, isShared } from "~/lib/article";
 import {
   type Article,
   articlePath,
+  ChromeExtensionLink,
   Cover,
   Empty,
   Failure,
@@ -38,7 +39,8 @@ import {
 import { SaveButton } from "../_components/Header";
 import { ArchiveButton } from "../_components/Archive";
 import { conversations, Discussion, Passage } from "../_components/Discussion";
-import { useLocation, Page } from "../_components/reading-context";
+import { useLocation, Page, useReader } from "../_components/reading-context";
+import { Share } from "../_components/Share";
 
 const orders = {
   newest: "Newest first",
@@ -54,6 +56,8 @@ function order(value: string | null): Sort {
     : "newest";
 }
 function Story({ item, from }: { item: Article; from: string }) {
+  const { user } = useReader();
+  const owner = item.ownerId === user.id;
   const href = articlePath(item.id, from);
   return (
     <article className="library-row">
@@ -63,9 +67,16 @@ function Story({ item, from }: { item: Article; from: string }) {
           <span className="library-meta flex items-baseline gap-[0.25em] [&>time]:whitespace-nowrap">
             <span className="truncate">{item.author ?? host(item)}</span> ·{" "}
             <When date={item.createdAt} />
+            {isShared(item) && (
+              <span className="story-people">
+                <UsersRound size={14} />
+                {owner ? "Shared" : "From " + (item.owner.name ?? "a reader")}
+              </span>
+            )}
           </span>
           <h2>{title(item)}</h2>
           {item.description && <p>{item.description}</p>}
+          {!owner && !canComment(item, user.id) && <small>View only</small>}
         </div>
       </Link>
       <div className="story-links">
@@ -80,6 +91,7 @@ function Story({ item, from }: { item: Article; from: string }) {
           </Link>
         )}
         <Original item={item} />
+        <Share link={item} compact />
         <ArchiveButton item={item} />
       </div>
     </article>
@@ -126,12 +138,11 @@ export default function Library({ journal = false }: { journal?: boolean }) {
   const total = result.data?.pages[0]?.total ?? 0;
   const items = library.data?.pages.flatMap((page) => page.items) ?? [];
   const clips = passages.data?.pages.flatMap((page) => page.items) ?? [];
-  useDiscussionUpdates(clips.map((c) => c.linkId));
   const threads = conversations([
     ...clips,
     ...(passages.data?.pages.flatMap((page) => page.replies) ?? []),
   ]);
-  const basic = scope !== "shared" && !filtered;
+  const basic = !filtered && !(journal && scope === "shared");
   const collectionTitle = collections.find((f) => f.id === collection)?.name;
   const tagTitle = tag
     ? "#" + (tags.data?.find((t) => t.id === tag)?.name ?? "Tag")
@@ -141,7 +152,6 @@ export default function Library({ journal = false }: { journal?: boolean }) {
   else if (search) heading = "Search results";
   else if (tagTitle) heading = tagTitle;
   else if (collection) heading = collectionTitle ?? "Collection";
-  else if (scope === "shared") heading = "Shared links";
 
   const path = (updates: Record<string, string | null>) =>
     withQuery(base, updates, params.toString());
@@ -169,9 +179,12 @@ export default function Library({ journal = false }: { journal?: boolean }) {
               >
                 Archive
               </Link>
-              {joined.length > 0 && (
-                <Link href={path({ view: "shared" })}>Shared</Link>
-              )}
+              <Link
+                href={path({ view: "shared" })}
+                aria-current={scope === "shared" ? "page" : undefined}
+              >
+                Shared
+              </Link>
             </nav>
           )}
           <div className="head-actions">
@@ -217,8 +230,18 @@ export default function Library({ journal = false }: { journal?: boolean }) {
           ) : journal ? (
             <Empty heading="No highlights yet">
               <p>
-                Select a passage on a page with the Knotion extension. You can
-                also paste a passage into a saved link.
+                Select a passage with the <ChromeExtensionLink /> or paste one
+                into a saved link.
+              </p>
+              <Link href={home} className="secondary">
+                Browse saved links
+              </Link>
+            </Empty>
+          ) : scope === "shared" ? (
+            <Empty heading="No shared articles yet">
+              <p>
+                Choose Share on a saved article or highlight to invite a reader.
+                Articles you accept in your Inbox appear here too.
               </p>
               <Link href={home} className="secondary">
                 Browse saved links
@@ -280,7 +303,6 @@ export default function Library({ journal = false }: { journal?: boolean }) {
                           </Link>
                         </>
                       )}
-                      <When date={clip.createdAt} />
                     </div>
                   </div>
                   <div className="margin-notes">

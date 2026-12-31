@@ -51,7 +51,7 @@ Follow [the test setup](README.md#end-to-end-tests) for the PostgreSQL server to
 
 | Service | Platform | Production URL | Health path | Deploys from |
 | --- | --- | --- | --- | --- |
-| web | Vercel (project `knotion`) | https://knotion.vercel.app | /api/health | repo root, `master` |
+| web | Vercel (project `knotion`) | https://club.spraiandprai.com | /api/health | repo root, `master` |
 
 - Production needs the Vercel project to have Google OAuth credentials and a persistent database before the app works end to end; check the latest production deployment before assuming the URL serves.
 - `/api/health` queries the `User` table (no rows read) and answers 200 `{ "ok": true }`, or 503 when the database is unreachable, empty or unmigrated.

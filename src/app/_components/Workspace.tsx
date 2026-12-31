@@ -18,7 +18,7 @@ import {
   type Overlay,
   useReader,
 } from "./reading-context";
-import { Avatar, home, Modal, withQuery } from "./common";
+import { Avatar, HelpLinks, home, Modal, withQuery } from "./common";
 import { LinkForm } from "./LinkForm";
 import { Bookmarklet } from "../dashboard/bookmarklet";
 
@@ -166,6 +166,9 @@ function Account({ close }: { close: () => void }) {
           </p>
         ))}
       </details>
+      <div className="border-hair mt-3 border-t pt-4">
+        <HelpLinks />
+      </div>
     </Modal>
   );
 }

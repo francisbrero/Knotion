@@ -2,7 +2,7 @@ import { chromium, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { cpSync } from "node:fs";
 import { basename } from "node:path";
-import { test as base, expect, isolate, signIn } from "./fixtures";
+import { test as base, expect, isolate, liveUpdates, signIn } from "./fixtures";
 
 const url = "http://127.0.0.1/article";
 const quote = "A page worth remembering.";
@@ -91,6 +91,14 @@ test("the popup saves a page and the clipper restores its original highlight", a
   await popup.goto(popupURL);
   await expect(popup).toHaveTitle("Save to HighlightClub");
   await expect(popup.getByText("HighlightClub", { exact: true })).toBeVisible();
+  await expect(popup.getByRole("link", { name: "Privacy" })).toHaveAttribute(
+    "href",
+    process.env.NEXTAUTH_URL + "/privacy",
+  );
+  await expect(popup.getByRole("link", { name: "Help" })).toHaveAttribute(
+    "href",
+    process.env.NEXTAUTH_URL + "/support",
+  );
   const status = popup.getByRole("status");
   await expect(status).toHaveText("Sign in to save pages and highlights.");
   const { id: ownerId } = await signIn(context, db);
@@ -135,6 +143,55 @@ test("the popup saves a page and the clipper restores its original highlight", a
   ).toBeVisible();
   await expect(saved.locator("blockquote mark")).toHaveText(quote);
   await expect(saved.getByText(note)).toBeVisible();
+});
+
+test("a reply on the original page reaches an invited reader in the web app", async ({
+  clipper,
+  db,
+  guest,
+}) => {
+  const { article, labels } = clipper;
+  const { id: ownerId } = await signIn(article.context(), db);
+  const question = "What stood out?";
+  await startHighlight(clipper, question);
+  await article.keyboard.press("Tab"); // collection picker
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Enter");
+  await expect.poll(labels).toContain("Highlight saved");
+  const link = await db.link.findFirstOrThrow({
+    where: { url, ownerId },
+    select: { id: true },
+  });
+  await db.linkInvitation.create({
+    data: {
+      linkId: link.id,
+      inviteeEmail: guest.email,
+      role: "COMMENT",
+      acceptedAt: new Date(),
+    },
+  });
+  const subscribed = await liveUpdates(guest.page.context());
+  await guest.page.goto("/dashboard/" + link.id);
+  await subscribed("private-user-" + guest.id);
+  await expect(guest.page.getByText(question)).toBeVisible();
+  await article.bringToFront();
+  await article
+    .locator("p")
+    .first()
+    .click({ position: { x: 30, y: 7 } });
+  await expect.poll(labels).toContain("Reply to this highlight");
+  // The panel starts on Open discussion, then the author, Reply and editor.
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Tab");
+  const reply = "The first sentence is worth revisiting.";
+  await article.keyboard.insertText(reply);
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Enter");
+  await expect.poll(labels).toContain("Reply sent");
+  await expect(
+    guest.page.locator(".passage .reply").getByText(reply),
+  ).toBeVisible();
 });
 
 test("a concurrent shared save cannot publish a private highlight draft", async ({

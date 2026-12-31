@@ -48,9 +48,9 @@ export function title(item: Source) {
     ? item.title
     : host(item);
 }
-export function Brand() {
+export function Brand({ href = home }: { href?: string }) {
   return (
-    <Link className="brand" href={home} aria-label={`${productName} home`}>
+    <Link className="brand" href={href} aria-label={`${productName} home`}>
       <Image
         src={brandIcon}
         alt=""
@@ -61,6 +61,21 @@ export function Brand() {
       />
       {productName}
     </Link>
+  );
+}
+export function HelpLinks() {
+  return (
+    <nav
+      aria-label="Help"
+      className="row text-caption text-mid gap-5 font-medium"
+    >
+      <Link href="/privacy" className="hover:underline">
+        Privacy
+      </Link>
+      <Link href="/support" className="hover:underline">
+        Support
+      </Link>
+    </nav>
   );
 }
 export function ChromeExtensionLink() {

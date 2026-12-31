@@ -1,6 +1,48 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, signIn, googleSignIn } from "./fixtures";
 
+test("privacy and support are public and reachable from the account menu", async ({
+  page,
+  db,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/");
+  const privacy = page.getByRole("link", { name: "Privacy", exact: true });
+  await privacy.click();
+  await expect(page).toHaveURL("/privacy");
+  await expect(
+    page.getByRole("heading", { name: "Privacy policy" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Limited use" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Google" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "private support" }).click();
+  await expect(page).toHaveURL("/support#privacy");
+  await expect(
+    page.getByRole("heading", { name: "Private support" }),
+  ).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    375,
+  );
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Google" }),
+  ).toBeVisible();
+  await signIn(page.context(), db);
+  await page.reload();
+  await page.getByRole("button", { name: "Account and tools" }).click();
+  await privacy.click();
+  await expect(
+    page.getByRole("heading", { name: "Privacy policy" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "HighlightClub home" }).click();
+  await expect(page).toHaveURL("/dashboard");
+  await expect(page.getByText("Your reading list is empty")).toBeVisible();
+});
+
 test("Google sign-in creates an account and signing out ends the session", async ({
   page,
   db,

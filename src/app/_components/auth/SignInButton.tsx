@@ -3,13 +3,14 @@ import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { productName, tagline } from "~/lib/brand";
-import { Brand } from "../common";
+import { Brand, HelpLinks } from "../common";
 
 export function SignIn() {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const params = useSearchParams();
-  const landing = usePathname() === "/";
+  const path = usePathname();
+  const landing = path === "/";
   async function enter() {
     setPending(true);
     try {
@@ -32,7 +33,9 @@ export function SignIn() {
           <p>
             {landing
               ? "Highlight a passage in an article and invite friends to discuss it right there."
-              : "Use the Google account that received your invitation."}
+              : path.startsWith("/invite/")
+                ? "Use the Google account that received your invitation."
+                : "Use your Google account to save articles and discuss highlights with friends."}
           </p>
           <button
             className="google h-[51px] w-full border border-[#afaca0]"
@@ -70,6 +73,9 @@ export function SignIn() {
               Sign-in didn’t finish. Please try again.
             </p>
           )}
+          <div className="mt-6">
+            <HelpLinks />
+          </div>
         </div>
       </section>
       <aside className="row stacked:px-[6vw] stacked:py-[34px] justify-center bg-[#efe7d7] p-12">

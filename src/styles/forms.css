@@ -16,6 +16,19 @@
   @apply stacked:mx-0 stacked:my-[25px] stacked:text-[28px];
 }
 
+.info-page h1 {
+  @apply text-ink mb-3 font-serif text-[clamp(38px,5vw,60px)] leading-[1.05] tracking-[-0.045em];
+}
+.info-page h2 {
+  @apply text-ink mt-10 mb-2 font-serif text-[28px] leading-tight font-medium tracking-tight;
+}
+.info-page a {
+  @apply text-accent underline underline-offset-2;
+}
+.info-page p + p {
+  @apply mt-3;
+}
+
 /* Dialogs and controls */
 .sheet {
   @apply fixed top-1/2 left-1/2 z-11 max-h-[calc(100dvh-44px)] w-[min(480px,100vw-32px)];

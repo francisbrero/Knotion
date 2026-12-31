@@ -32,7 +32,7 @@ HighlightClub was previously called Knotion. Your library and discussions carry 
 
 Save a page from the Chrome toolbar, or select a passage and click **Highlight**. Add a note and check who can see it before you save.
 
-[Download ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) · [Installation guide](extension/README.md#install-or-update)
+[Download ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) · [Installation guide](extension/README.md#install-or-update) · [Privacy](https://club.spraiandprai.com/privacy) · [Support](https://club.spraiandprai.com/support)
 
 ![The Chrome clipper shows the selected passage, a note field, a collection picker and who can see the highlight.](design/Margins-clipper.png)
 

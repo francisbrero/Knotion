@@ -1,8 +1,9 @@
 {
   "name": "HighlightClub",
   "description": "Save articles, highlight passages and discuss them with friends right on the page.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "manifest_version": 3,
+  "minimum_chrome_version": "110",
   "permissions": [
     "activeTab",
     "storage"

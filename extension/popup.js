@@ -8,6 +8,8 @@ const action = $("#open");
 const save = $("button");
 
 $("#library").href = library;
+$("#privacy").href = API_BASE_URL + "/privacy";
+$("#support").href = API_BASE_URL + "/support";
 function show(text, label, url) {
   status.hidden = false;
   status.className = "";

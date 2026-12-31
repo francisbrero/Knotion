@@ -2,6 +2,8 @@
 
 Use the same Chrome profile for the extension and the signed-in HighlightClub web app. The service worker sends the existing session cookie to the configured app origin. There is no separate sign-in token to copy.
 
+[Privacy policy](https://club.spraiandprai.com/privacy) · [Support](https://club.spraiandprai.com/support)
+
 ## Install or update
 
 1. Sign in to [HighlightClub](https://club.spraiandprai.com) in Chrome. Use the same Google account you used for Knotion.
@@ -29,6 +31,10 @@ pnpm extension:build https://club.spraiandprai.com
 ```
 
 Rebuild with the default command before committing `extension/dist`.
+
+## Package a release
+
+Run `pnpm extension:package` at the repository root with the `zip` utility installed. This produces `build/highlightclub-chrome.zip` for the production site in a clean staging directory and preserves the local `extension/dist`. Extract and test this ZIP in a separate Chrome profile before uploading the same file to the Chrome Web Store or GitHub Releases.
 
 ## On a page
 

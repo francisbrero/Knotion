@@ -1,6 +1,7 @@
 "use client";
 import type { Session } from "next-auth";
 import { SessionProvider, useSession } from "next-auth/react";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { TRPCReactProvider } from "~/trpc/react";
 import { SignIn } from "./SignInButton";
@@ -23,6 +24,8 @@ export function NextAuthProvider({
   session: Session | null;
   children: ReactNode;
 }) {
+  const path = usePathname();
+  if (path === "/privacy" || path === "/support") return children;
   return (
     <SessionProvider session={session}>
       <SessionGate>{children}</SessionGate>

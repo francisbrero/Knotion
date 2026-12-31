@@ -25,7 +25,8 @@ export function NextAuthProvider({
   children: ReactNode;
 }) {
   const path = usePathname();
-  if (path === "/privacy" || path === "/support") return children;
+  if (path === "/privacy" || path === "/support" || path === "/chrome")
+    return children;
   return (
     <SessionProvider session={session}>
       <SessionGate>{children}</SessionGate>

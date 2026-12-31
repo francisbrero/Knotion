@@ -4,7 +4,7 @@ import { Bookmark } from "lucide-react";
 import { productName } from "~/lib/brand";
 import { ChromeExtensionLink } from "../_components/common";
 
-export function Bookmarklet() {
+export function SaveBookmark() {
   const ref = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     // Set the drag target only after mount. No user input is interpolated into the code.
@@ -15,6 +15,20 @@ export function Bookmarklet() {
     );
   }, []);
   return (
+    <a
+      className="secondary"
+      ref={ref}
+      draggable
+      onClick={(e) => e.preventDefault()}
+    >
+      <Bookmark size={16} />
+      Save to {productName}
+    </a>
+  );
+}
+
+export function Bookmarklet() {
+  return (
     <details className="shortcuts">
       <summary>Save from your browser</summary>
       <p>
@@ -23,15 +37,7 @@ export function Bookmarklet() {
           button below to your bookmarks bar to save a page.
         </span>
       </p>
-      <a
-        className="secondary"
-        ref={ref}
-        draggable
-        onClick={(e) => e.preventDefault()}
-      >
-        <Bookmark size={16} />
-        Save to {productName}
-      </a>
+      <SaveBookmark />
     </details>
   );
 }

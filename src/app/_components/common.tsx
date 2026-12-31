@@ -69,6 +69,9 @@ export function HelpLinks() {
       aria-label="Help"
       className="row text-caption text-mid gap-5 font-medium"
     >
+      <Link href="/chrome" className="hover:underline">
+        Chrome extension
+      </Link>
       <Link href="/privacy" className="hover:underline">
         Privacy
       </Link>
@@ -82,7 +85,7 @@ export function ChromeExtensionLink() {
   return (
     <a
       className="text-accent underline underline-offset-2"
-      href="https://github.com/francisbrero/Knotion/blob/master/extension/README.md#install-or-update"
+      href="/chrome"
       target="_blank"
       rel="noopener noreferrer"
     >

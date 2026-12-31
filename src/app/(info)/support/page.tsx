@@ -15,8 +15,10 @@ export default function Support() {
       <h2>Set up Chrome</h2>
       <p>
         <Link href="/">Sign in to HighlightClub</Link> with Google in the same
-        Chrome profile you use for reading. Install the <ChromeExtensionLink />{" "}
-        and refresh any articles you already had open.
+        Chrome profile you use for reading. The <ChromeExtensionLink /> is
+        available as an unpacked build for testing. You can also open any saved
+        article in HighlightClub, choose <strong>Add highlight</strong> and
+        paste a passage without installing anything.
       </p>
       <h2>Save your first highlight</h2>
       <p>
@@ -51,11 +53,13 @@ export default function Support() {
       </p>
       <h2 id="privacy">Private support</h2>
       <p>
-        For a privacy question, a copy of your data or account deletion, use the
-        developer contact on the HighlightClub listing in the Chrome Web Store.
-        If you installed from GitHub and can’t find the listing, request a
-        private contact channel below without posting your account details.
-        Never include passwords or sign-in codes. See our{" "}
+        For a privacy question, data access or account deletion,{" "}
+        <a href="https://github.com/francisbrero/Knotion/issues/new?title=Private%20contact%20request">
+          request a private contact channel
+        </a>
+        . This initial request is public. Use the suggested title alone and wait
+        for a private way to follow up before sharing any details. Never include
+        passwords or sign-in codes. See our{" "}
         <Link href="/privacy">privacy policy</Link>.
       </p>
       <h2>Report a problem</h2>

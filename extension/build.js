@@ -13,7 +13,7 @@ if (
     ["localhost", "127.0.0.1"].includes(app.hostname)
   )
 ) {
-  throw new Error("Use an HTTPS Knotion URL or a local development server.");
+  throw new Error("Use an HTTPS app URL or a local development server.");
 }
 
 mkdirSync(outdir, { recursive: true });

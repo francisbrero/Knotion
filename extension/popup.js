@@ -1,4 +1,5 @@
 import { article, library, fillChoices, request } from "./src/client";
+import { productName } from "../src/lib/brand";
 
 const $ = (id) => document.querySelector(id);
 const status = $("#status");
@@ -25,7 +26,7 @@ function success(item, saved) {
       : saved
         ? "Saved to Library"
         : "Already in your library",
-    "View in Knotion ↗",
+    `View in ${productName} ↗`,
     article(item),
   );
 }
@@ -33,7 +34,7 @@ function ready(result) {
   if (result.login)
     show(
       "Sign in to save pages and highlights.",
-      "Sign in to Knotion ↗",
+      `Sign in to ${productName} ↗`,
       library,
     );
   else if (result.error) {

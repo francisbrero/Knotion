@@ -29,7 +29,12 @@ async function invitationUrl(
   if (!message) throw new Error("Invitation email missing");
   expect(message.delivery_key).toBe("knotion-invite-" + id);
   const { payload } = message;
-  expect(payload.from).toBe("Knotion <invites@example.test>");
+  expect(payload.from).toBe("HighlightClub <invites@example.test>");
+  expect(payload.subject).toBe(
+    "You’re invited to read together on HighlightClub",
+  );
+  expect(payload.text).toContain("Sign in to HighlightClub");
+  expect(payload.html).toContain("Sign in to HighlightClub");
   expect(payload.to).toEqual([email]);
   expect(payload.text).toContain("Alice shared");
   expect(payload.text).toContain("Google account");

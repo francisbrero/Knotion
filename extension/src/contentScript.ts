@@ -1,3 +1,4 @@
+import { productName } from "../../src/lib/brand";
 import { article, fillChoices, library, request } from "./client";
 import { rangeFinder, serialize } from "./range";
 import styles from "./clipper.css";
@@ -70,7 +71,7 @@ function toast(label: string, href?: string) {
   root.querySelector(".toast")?.remove();
   const notice = element("div", root, label, "toast");
   notice.setAttribute("role", "status");
-  if (href) link(notice, "View in Knotion ↗", href);
+  if (href) link(notice, `View in ${productName} ↗`, href);
   setTimeout(() => notice.remove(), 5000);
 }
 
@@ -101,7 +102,7 @@ function openPanel(title: string) {
   const icon = element("img", brand);
   icon.alt = "";
   icon.src = chrome.runtime.getURL("icons/icon48.png");
-  brand.append("Knotion");
+  brand.append(productName);
   const close = element("button", head, "×", "close");
   close.setAttribute("aria-label", "Close");
   close.onclick = dismiss;
@@ -129,7 +130,7 @@ function choice(
 async function openEditor(initial: Range) {
   let range = initial;
   const source = url;
-  const container = openPanel("Save a highlight to Knotion");
+  const container = openPanel(`Save a highlight to ${productName}`);
   const form = element("form", container);
   element("h2", form, "Highlight");
   const quote = element("blockquote", form);
@@ -324,7 +325,7 @@ async function openDiscussion(
   element("blockquote", form, mark.quote ?? "Saved selection");
   const open = link(
     form,
-    "Open discussion in Knotion ↗",
+    `Open discussion in ${productName} ↗`,
     article({ id: mark.linkId, focus: mark.id }),
   );
   const selected = form.querySelector<HTMLInputElement>("input:checked");
@@ -424,7 +425,7 @@ async function openDiscussion(
     if (result.login || result.changed) {
       dismiss();
       toast(
-        result.error ?? "Sign in to Knotion to view this discussion.",
+        result.error ?? `Sign in to ${productName} to view this discussion.`,
         library,
       );
       void restorePage(source);
@@ -453,7 +454,7 @@ async function openDiscussion(
           name + " ↗",
           article({ id: thread.linkId, focus: message.id }),
         );
-        author.title = "Open this comment in Knotion";
+        author.title = `Open this comment in ${productName}`;
         const parent =
           message.parentId &&
           message.parentId !== thread.focus &&
@@ -494,7 +495,8 @@ async function openDiscussion(
     if (panel !== container || source !== location.href) return;
     if (response.login || response.error) {
       status.hidden = false;
-      status.textContent = response.error ?? "Sign in to Knotion to reply.";
+      status.textContent =
+        response.error ?? `Sign in to ${productName} to reply.`;
       sending = reply.disabled = false;
       if (picker) picker.disabled = false;
       send.textContent = "Send reply";
@@ -586,7 +588,7 @@ function pageChanged() {
 }
 
 if (location.origin === API_BASE_URL) {
-  // A reader opening the original from Knotion has already chosen the page.
+  // A reader opening the original from the app has already chosen the page.
   // Record its fingerprint locally so a first visit can show shared marks.
   const rememberOriginal = (event: MouseEvent) => {
     if (
@@ -625,7 +627,7 @@ if (location.origin === API_BASE_URL) {
     if (e.key === "Escape") dismiss();
     if (e.key === "Shift" && !panel) selection(e);
   });
-  // Keep typing inside Knotion from triggering the article's shortcuts.
+  // Keep typing inside the clipper from triggering the article's shortcuts.
   for (const type of ["keydown", "keyup", "keypress", "beforeinput", "input"]) {
     root.addEventListener(type, (e) => {
       if (type === "keydown" && (e as KeyboardEvent).key === "Escape")

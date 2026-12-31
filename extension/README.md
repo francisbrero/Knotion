@@ -1,10 +1,10 @@
-# Knotion for Chrome
+# HighlightClub for Chrome
 
-Use the same Chrome profile for the extension and the signed-in Knotion web app. The service worker sends the existing session cookie to the configured Knotion origin. There is no separate sign-in token to copy.
+Use the same Chrome profile for the extension and the signed-in HighlightClub web app. The service worker sends the existing session cookie to the configured app origin. There is no separate sign-in token to copy.
 
 ## Install for knotion.vercel.app
 
-1. Sign in to [Knotion](https://knotion.vercel.app) in Chrome.
+1. Sign in to [HighlightClub](https://knotion.vercel.app) in Chrome.
 2. [Download the Chrome extension](https://github.com/francisbrero/Knotion/releases/latest/download/knotion-chrome.zip) and unzip it into a folder you’ll keep.
 3. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked**. Select the folder containing `manifest.json`.
 4. Refresh any open articles, select a passage, and click **Highlight**.
@@ -32,15 +32,15 @@ Rebuild with the default command before committing `extension/dist`.
 
 ## On a page
 
-- Click the toolbar icon, optionally choose a collection, and click **Save link**. If the page is already saved, open it in Knotion to edit its collections or restore it from the archive.
+- Click the toolbar icon, optionally choose a collection, and click **Save link**. If the page is already saved, open it in HighlightClub to edit its collections or restore it from the archive.
 - Select text on an HTTP or HTTPS page and click **Highlight**. If someone shared the page with you, choose **My library** or their copy. Your library is selected first. Check the audience, optionally add a note and click **Save highlight**. A new personal copy is added to the library automatically.
-- After accepting an invitation in Knotion, use **Read original** or open the extension toolbar on the article to see shared marks. Hover to preview a note. Click the mark to see its discussion and reply. When highlights overlap, choose the passage and reader in the panel. View-only discussions have no reply field.
-- Use the reply box to discuss the passage, or click **Reply** next to a comment to answer that reader. The open panel refreshes every 15 seconds while the tab is visible. Click a reader’s name to open their comment in Knotion, where you can share it.
+- After accepting an invitation in HighlightClub, use **Read original** or open the extension toolbar on the article to see shared marks. Hover to preview a note. Click the mark to see its discussion and reply. When highlights overlap, choose the passage and reader in the panel. View-only discussions have no reply field.
+- Use the reply box to discuss the passage, or click **Reply** next to a comment to answer that reader. The open panel refreshes every 15 seconds while the tab is visible. Click a reader’s name to open their comment in HighlightClub, where you can share it.
 
 Chrome restricts extensions on internal browser pages and the Chrome Web Store. The clipper skips text fields and editable content.
 
 ## How saved marks work
 
-The extension remembers a fingerprint of a page URL in local extension storage when you open the original from Knotion, check a saved page with the toolbar or editor, or save a highlight. Opening an unrelated page doesn't send its address to Knotion. Reloading a known page retrieves personal and shared marks available to the signed-in account. The clipper does not cache passages or notes on disk.
+The extension remembers a fingerprint of a page URL in local extension storage when you open the original from HighlightClub, check a saved page with the toolbar or editor, or save a highlight. Opening an unrelated page doesn't send its address to HighlightClub. Reloading a known page retrieves personal and shared marks available to the signed-in account. The clipper does not cache passages or notes on disk.
 
-Native CSS highlights leave the page structure intact. Knotion records the selection and a DOM range. If a page changes, an unambiguous text match can restore the mark even if the original range no longer resolves. Older marks may only have a DOM range.
+Native CSS highlights leave the page structure intact. HighlightClub records the selection and a DOM range. If a page changes, an unambiguous text match can restore the mark even if the original range no longer resolves. Older marks may only have a DOM range.

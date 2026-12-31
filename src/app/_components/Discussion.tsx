@@ -94,7 +94,7 @@ export function Passage({
       <>
         {byline}
         <div className="text-soft my-4 leading-[1.5]">
-          This highlight was saved before Knotion kept the selected words.{" "}
+          The selected text isn’t available for this older highlight.{" "}
           <Original item={link} label="Open the page" />
         </div>
       </>

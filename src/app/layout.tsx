@@ -1,13 +1,14 @@
 import "~/styles/globals.css";
 import type { Metadata } from "next";
+import { brandIcon, productName, tagline } from "~/lib/brand";
 import { getServerAuthSession } from "~/server/auth";
 import { NextAuthProvider } from "./_components/auth/Provider";
 
 export const metadata: Metadata = {
-  title: { default: "Knotion", template: "%s · Knotion" },
-  description:
-    "Save articles, highlight passages and discuss them with your reading group.",
-  icons: { icon: "/knotion.svg" },
+  applicationName: productName,
+  title: { default: productName, template: `%s · ${productName}` },
+  description: `${tagline} Save articles, highlight passages and discuss them with friends.`,
+  icons: { icon: brandIcon },
 };
 
 export default async function RootLayout({

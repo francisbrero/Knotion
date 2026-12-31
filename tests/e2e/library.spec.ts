@@ -7,12 +7,19 @@ test("Google sign-in creates an account and signing out ends the session", async
   baseURL,
 }) => {
   await page.goto("/dashboard");
+  await expect(page).toHaveTitle("Library · HighlightClub");
+  await expect(
+    page.getByRole("heading", { name: "Sign in to HighlightClub" }),
+  ).toBeVisible();
   const login = page.getByRole("button", { name: "Sign in with Google" });
   await expect(login).toBeVisible();
   await expect(page.getByRole("button", { name: "Save link" })).toHaveCount(0);
   const code = randomUUID();
   await googleSignIn(page, baseURL, code);
   await expect(page.getByText("Your reading list is empty")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "HighlightClub home" }),
+  ).toBeVisible();
   await expect(page).toHaveURL("/dashboard");
   const { id } = await db.user.findUniqueOrThrow({
     where: { email: code + "@example.test" },
@@ -22,6 +29,12 @@ test("Google sign-in creates an account and signing out ends the session", async
   await page.getByRole("button", { name: "Account and tools" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(login).toBeVisible();
+  await expect(page).toHaveTitle("HighlightClub");
+  await expect(
+    page.getByRole("heading", {
+      name: "A book club for the best parts of the web.",
+    }),
+  ).toBeVisible();
   expect(await db.session.count({ where: { userId: id } })).toBe(0);
   await page.reload();
   await expect(login).toBeVisible();
@@ -142,7 +155,7 @@ test("the bookmarklet encodes a page and deleting the saved link requires confir
   await page.getByRole("button", { name: "Account and tools" }).click();
   await page.getByText("Save from your browser").click();
   const bookmark = await page
-    .getByRole("link", { name: "Save to Knotion" })
+    .getByRole("link", { name: "Save to HighlightClub" })
     .getAttribute("href");
   if (!bookmark?.startsWith("javascript:")) throw Error("Missing bookmarklet");
 

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, CheckCheck, Mail, MailOpen } from "lucide-react";
+import { productName } from "~/lib/brand";
 import { api, type RouterOutputs } from "~/trpc/react";
 import {
   articlePath,
@@ -199,7 +200,7 @@ export default function Inbox() {
                   )}
                   <span className="block flex-1">
                     <span className="mail-by">
-                      <strong>{actor?.name ?? "Knotion"}</strong>
+                      <strong>{actor?.name ?? productName}</strong>
                       {source &&
                         (shared
                           ? "shared"

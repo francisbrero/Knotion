@@ -1,3 +1,5 @@
+import { productName } from "../../src/lib/brand";
+
 export async function request(message) {
   try {
     const result = await chrome.runtime.sendMessage(message);
@@ -5,7 +7,7 @@ export async function request(message) {
     if (["changed", "duplicate"].includes(result.error))
       return {
         changed: true,
-        error: "This link changed. Reopen Knotion to check who can see it.",
+        error: `This link changed. Reopen ${productName} to check who can see it.`,
       };
     if (result.error === "invalid")
       return { error: "Open a web page to save it." };
@@ -14,7 +16,7 @@ export async function request(message) {
     // The extension may have been reloaded since the tab opened.
   }
   return {
-    error: "Couldn’t reach Knotion. Check your connection and try again.",
+    error: `Couldn’t reach ${productName}. Check your connection and try again.`,
   };
 }
 export const library = API_BASE_URL + "/dashboard";

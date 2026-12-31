@@ -303,7 +303,7 @@
     @apply compact:grid-cols-[1fr_auto] compact:grid-rows-[64px_43px];
   }
   .brand {
-    @apply row w-fit gap-2 pt-[5px] tracking-[-0.067em] whitespace-nowrap;
+    @apply row w-fit gap-2 pt-[5px] tracking-[-0.045em] whitespace-nowrap;
     font: 620 29px/1 var(--font-serif);
   }
   .bar .brand {
@@ -340,7 +340,7 @@
   .bar .account .portrait {
     @apply compact:size-[30px]!;
   }
-  @media (max-width: 405px) {
+  @media (max-width: 420px) {
     .bar .brand {
       font-size: 22px;
     }
@@ -351,9 +351,9 @@
       gap: 23px;
     }
   }
-  @media (max-width: 354px) {
+  @media (max-width: 374px) {
     .tools .save {
-      @apply w-[35px] p-0;
+      @apply touch:w-[42px] w-[38px] p-0;
     }
     .tools .save span {
       display: none;

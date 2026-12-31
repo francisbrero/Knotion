@@ -1,13 +1,15 @@
 "use client";
 import { useState } from "react";
 import { signIn } from "next-auth/react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { productName, tagline } from "~/lib/brand";
 import { Brand } from "../common";
 
 export function SignIn() {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const params = useSearchParams();
+  const landing = usePathname() === "/";
   async function enter() {
     setPending(true);
     try {
@@ -26,8 +28,12 @@ export function SignIn() {
       <section className="entry stack stacked:px-[7vw] stacked:pt-[29px] stacked:pb-[52px] items-center px-[6vw] pt-[47px] pb-[100px]">
         <Brand />
         <div className="entry-main my-auto w-full max-w-[396px]">
-          <h1>Sign in to Knotion</h1>
-          <p>Use the Google account that received your invitation.</p>
+          <h1>{landing ? tagline : `Sign in to ${productName}`}</h1>
+          <p>
+            {landing
+              ? "Highlight a passage in an article and invite friends to discuss it right there."
+              : "Use the Google account that received your invitation."}
+          </p>
           <button
             className="google h-[51px] w-full border border-[#afaca0]"
             onClick={enter}

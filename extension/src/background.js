@@ -24,7 +24,7 @@ async function rpc(name, input, write = false) {
 }
 
 // Remember only a fingerprint on this browser. Don't send every page a user
-// visits to Knotion just to discover whether it has highlights.
+// visits to the app just to discover whether it has highlights.
 async function marker(url) {
   const hash = await crypto.subtle.digest(
     "SHA-256",

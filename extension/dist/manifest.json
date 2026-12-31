@@ -1,6 +1,6 @@
 {
-  "name": "Knotion",
-  "description": "Save pages, highlight passages and add notes to your reading library.",
+  "name": "HighlightClub",
+  "description": "Save articles, highlight passages and discuss them with friends right on the page.",
   "version": "0.2.0",
   "manifest_version": 3,
   "permissions": [
@@ -11,7 +11,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Save to Knotion",
+    "default_title": "Save to HighlightClub",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

@@ -14,7 +14,7 @@ export function InviteDelivery({ saved }: { saved: boolean }) {
   const { data: enabled } = api.sharing.emailEnabled.useQuery(undefined, {
     staleTime: 60_000,
   });
-  let message = "Invitations go to the reader’s Knotion Inbox.";
+  let message = "Invitations go to the reader’s Inbox.";
   if (enabled)
     message = "Invitations go to Inbox. New readers also get an email.";
   if (enabled === false)

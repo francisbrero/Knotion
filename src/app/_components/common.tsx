@@ -13,6 +13,7 @@ import {
 import * as Dialog from "@radix-ui/react-dialog";
 import type { RouterOutputs } from "~/trpc/react";
 import { audienceLabel, isShared } from "~/lib/article";
+import { brandIcon, productName } from "~/lib/brand";
 
 export type Article = RouterOutputs["links"]["getById"];
 export type Note = RouterOutputs["comment"]["getByLinkId"][number];
@@ -49,18 +50,16 @@ export function title(item: Source) {
 }
 export function Brand() {
   return (
-    <Link className="brand" href={home} aria-label="Knotion home">
-      <svg
-        className="compact:h-[25px] compact:w-[23px] mt-[-5px] text-[#bd452c]"
-        viewBox="0 0 32 32"
-        aria-hidden="true"
-        fill="currentColor"
-        width="25"
-        height="28"
-      >
-        <path d="M2 3.8Q2 2 3.8 2H11v23.3L6.5 30 2 25.3ZM13.2 12.4l9.4-10.3H32L19.8 15.9 32 29.7H21.4l-8.2-9.4Z" />
-      </svg>
-      Knotion
+    <Link className="brand" href={home} aria-label={`${productName} home`}>
+      <Image
+        src={brandIcon}
+        alt=""
+        width={29}
+        height={29}
+        unoptimized
+        className="mt-[-4px] size-[1em] shrink-0"
+      />
+      {productName}
     </Link>
   );
 }
@@ -154,7 +153,7 @@ export function Avatar({
       style={{ width: size, height: size, fontSize: size * 0.38 }}
     >
       <Picture src={person.image} size={size}>
-        {initials?.length ? initials : "K"}
+        {initials?.length ? initials : productName[0]}
       </Picture>
     </span>
   );

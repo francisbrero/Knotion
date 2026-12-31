@@ -23,7 +23,8 @@ const test = base.extend<{ clipper: Clipper }>({
     cpSync("public/fonts", info.outputPath("public/fonts"), {
       recursive: true,
     });
-    cpSync("src/lib/threads.ts", info.outputPath("src/lib/threads.ts"));
+    for (const file of ["src/lib/threads.ts", "src/lib/brand.ts"])
+      cpSync(file, info.outputPath(file));
     execFileSync(
       process.execPath,
       [info.outputPath("extension/build.js"), baseURL],
@@ -88,6 +89,8 @@ test("the popup saves a page and the clipper restores its original highlight", a
   const popup = await context.newPage();
   await article.bringToFront();
   await popup.goto(popupURL);
+  await expect(popup).toHaveTitle("Save to HighlightClub");
+  await expect(popup.getByText("HighlightClub", { exact: true })).toBeVisible();
   const status = popup.getByRole("status");
   await expect(status).toHaveText("Sign in to save pages and highlights.");
   const { id: ownerId } = await signIn(context, db);
@@ -125,7 +128,7 @@ test("the popup saves a page and the clipper restores its original highlight", a
     .toContain(note);
 
   const opened = context.waitForEvent("page");
-  await popup.getByRole("link", { name: /View in Knotion/ }).click();
+  await popup.getByRole("link", { name: /View in HighlightClub/ }).click();
   const saved = await opened;
   await expect(
     saved.getByRole("heading", { name: "Research article" }),
@@ -159,6 +162,8 @@ test("a concurrent shared save cannot publish a private highlight draft", async 
   await article.keyboard.press("Enter");
   await expect
     .poll(labels)
-    .toContain("This link changed. Reopen Knotion to check who can see it.");
+    .toContain(
+      "This link changed. Reopen HighlightClub to check who can see it.",
+    );
   expect(await db.comment.count({ where: { authorId: ownerId } })).toBe(0);
 });

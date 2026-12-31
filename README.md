@@ -1,13 +1,15 @@
-# Knotion
+# HighlightClub
 
-Save articles to read later, highlight passages on the web, and discuss them with people you invite.
+**A book club for the best parts of the web.** Highlight a passage in an article and invite friends to discuss it right there.
 
-[Open Knotion](https://knotion.vercel.app) · [Read together](#read-together) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
+[Open HighlightClub](https://knotion.vercel.app) · [Read together](#read-together) · [Walkthrough](#walkthrough) · [Chrome extension](#chrome-extension) · [Mobile preview](#mobile-preview)
+
+HighlightClub was previously called Knotion. The existing web address, download links and walkthrough still use that name.
 
 ## Read together
 
 1. Open a saved article and choose **Share**. To start at a particular passage or reply, use the share button beside that highlight or comment.
-2. Enter the reader’s Google email, choose **Can view** or **Can comment**, and optionally add a message. Select **Invite**. Every invitation goes to the reader’s Knotion Inbox. When [email delivery is configured](deployment.md#invitation-email), Knotion also emails anyone who hasn’t joined yet.
+2. Enter the reader’s Google email, choose **Can view** or **Can comment**, and optionally add a message. Select **Invite**. Every invitation goes to the reader’s HighlightClub Inbox. When [email delivery is configured](deployment.md#invitation-email), HighlightClub also emails anyone who hasn’t joined yet.
 3. The reader signs in with that account and accepts in **Inbox**, from the email or on the copied link. The article appears under **Library → Shared**. An invitation to a highlight or comment opens that exact discussion.
 4. Select **Add highlight** or use the [Chrome extension](extension/README.md) to start another thread. Reply below a passage, or use the reply arrow on a specific comment. For readers who already have access, **Send to Inbox** points them to an article, highlight or comment without changing permissions.
 
@@ -22,7 +24,7 @@ Save articles to read later, highlight passages on the web, and discuss them wit
 <a href="https://knotion.vercel.app/margins-walkthrough.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="design/Margins-library.webp">
-    <img src="design/Margins-walkthrough.webp" alt="Knotion walkthrough showing the Library, highlighted passages and an Inbox conversation" width="1088">
+    <img src="design/Margins-walkthrough.webp" alt="HighlightClub walkthrough showing the Library, highlighted passages and an Inbox conversation" width="1088">
   </picture>
 </a>
 
@@ -36,7 +38,7 @@ Save a page from the Chrome toolbar, or select a passage and click **Highlight**
 
 ## Mobile preview
 
-Open [Knotion](https://knotion.vercel.app) in your phone’s browser. Each Inbox thread opens full screen, with the highlighted passage above the replies.
+Open [HighlightClub](https://knotion.vercel.app) in your phone’s browser. Each Inbox thread opens full screen, with the highlighted passage above the replies.
 
 ![Four mobile screens showing the Library, Highlights, the Inbox list and a conversation with a reply field](design/Margins-mobile.png)
 
@@ -81,7 +83,7 @@ The sign-in tests exercise the NextAuth callback with a local identity provider 
 
 ## Deployment
 
-Knotion is configured for automated deployment to Vercel.
+HighlightClub is configured for automated deployment to Vercel.
 
 ### Vercel Deployment Steps
 
@@ -109,7 +111,7 @@ Repo instructions for coding agents live in [CLAUDE.md](CLAUDE.md). `AGENTS.md` 
 
 ## Technologies
 
-Knotion uses the [T3 Stack](https://create.t3.gg/).
+HighlightClub uses the [T3 Stack](https://create.t3.gg/).
 
 - Next.js 15
 - TypeScript

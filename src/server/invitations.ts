@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import type { Session } from "next-auth";
 import { env } from "~/env";
+import { productName } from "~/lib/brand";
 import { readerIds } from "./api/audience";
 import type { AfterResponse } from "./api/trpc";
 import type { db as database } from "./db";
@@ -56,7 +57,7 @@ async function allowEmail(db: Database, invite: Invitation) {
 }
 
 // The invitation id identifies the destination. Only the invited Google
-// account can accept. Keep titles, URLs, quotes and messages inside Knotion.
+// account can accept. Keep titles, URLs, quotes and messages inside the app.
 function invitationBody(invite: Invitation, origin: string) {
   const url = new URL("/invite/" + encodeURIComponent(invite.id), origin).href;
   const name = invite.owner.name?.trim();
@@ -69,17 +70,16 @@ function invitationBody(invite: Invitation, origin: string) {
     collection: "a collection of articles",
   }[invite.kind];
   const introduction = `${who} shared ${object} with you.`;
-  const instructions =
-    "Sign in to Knotion with the Google account that received this email. You can review the invitation before you accept.";
+  const instructions = `Sign in to ${productName} with the Google account that received this email. You can review the invitation before you accept.`;
   const footer =
     "If you weren’t expecting this invitation, you can ignore this email.";
   return {
-    subject: "You’re invited to read together on Knotion",
+    subject: `You’re invited to read together on ${productName}`,
     text: [introduction, instructions, "View invitation: " + url, footer].join(
       "\n\n",
     ),
     html: `<div style="max-width:480px;margin:24px auto;padding:28px;background:#faf9f4;color:#26241e;font:16px/1.55 Arial,sans-serif">
-      <strong style="color:#af4021">Knotion</strong>
+      <strong style="color:#af4021">${productName}</strong>
       <h1 style="font:normal 30px/1.15 Georgia,serif;margin:22px 0 14px">${introduction}</h1>
       <p>${instructions}</p>
       <a style="display:inline-block;padding:12px 20px;margin:8px 0;background:#292820;border-radius:5px;text-decoration:none;color:#fff" href="${url}">View invitation</a>
@@ -94,7 +94,7 @@ async function send(
   settings: NonNullable<ReturnType<typeof sender>>,
 ) {
   const body = JSON.stringify({
-    from: `Knotion <${settings.from}>`,
+    from: `${productName} <${settings.from}>`,
     to: [invite.email],
     ...invitationBody(invite, settings.origin),
   });

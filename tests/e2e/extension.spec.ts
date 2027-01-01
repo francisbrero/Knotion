@@ -97,8 +97,8 @@ const test = base.extend<{ clipper: Clipper }>({
         scope.fetch = async (...args) => {
           const url = new Request(...args).url;
           scope.calls.push(url);
-          const wait = async (name?: string) => {
-            if (name && url.includes(name))
+          const wait = async (pattern?: string) => {
+            if (pattern && new RegExp(pattern).test(url))
               await new Promise<void>((resolve) => (scope.release = resolve));
           };
           await wait(scope.delayed);
@@ -432,22 +432,24 @@ test("a page note opens, clears and takes a reply on the page", async ({
   db,
 }) => {
   test.setTimeout(75_000);
-  const { article, sync, press, text, worker } = clipper;
+  const { article, sync, press, text, worker, calls } = clipper;
   const reader = await signIn(article.context(), db);
   const { link, add } = await share(db, reader, []);
   const note = await add("A note on the whole page", undefined, null);
   const seen = await add("Already read", note.id);
+  const old = await add("Pointed out again", note.id);
   // Inbox messages that aren't unread comments: a passage without a note, and
   // a pointer to a comment that was read before.
   const bare = await add("");
   const pointer = await db.notification.create({
-    data: { userId: reader.id, entityId: seen.id, type: "DISCUSSION_SHARED" },
+    data: { userId: reader.id, entityId: old.id, type: "DISCUSSION_SHARED" },
   });
   const mark = (id: string, isRead: boolean) =>
     db.notification.update({ where: { id }, data: { isRead } });
   await mark(seen.notice, true);
+  await mark(old.notice, true);
   await sync();
-  await expect.poll(text).toContain("2 comments, 1 unread. " + MARKER);
+  await expect.poll(text).toContain("3 comments, 1 unread. " + MARKER);
 
   // Nothing of it survives in a page that Chrome keeps for the Back button.
   await press(MARKER);
@@ -492,8 +494,9 @@ test("a page note opens, clears and takes a reply on the page", async ({
       { timeout: 20_000 },
     )
     .toBe(true);
-  // Let a lookup sent alongside finish first.
-  await article.waitForTimeout(700);
+  // The unread state must be read after the comments, never alongside.
+  await article.waitForTimeout(300);
+  expect((await calls()).at(-1)?.name).toBe("comment.getByLinkId");
   const later = await add("Later", note.id);
   await gate();
   await expect
@@ -501,8 +504,8 @@ test("a page note opens, clears and takes a reply on the page", async ({
     .toBe(true);
   expect(await isRead(db, seen.notice)).toBe(false);
 
-  // Open discussion, then Reply after each of three comments, then the editor.
-  for (let i = 0; i < 7; i++) await article.keyboard.press("Tab");
+  // Open discussion, then Reply after each of four comments, then the editor.
+  for (let i = 0; i < 9; i++) await article.keyboard.press("Tab");
   await article.keyboard.insertText("My answer");
   await article.keyboard.press("Tab");
   await article.keyboard.press("Enter");
@@ -602,6 +605,22 @@ test("the 15-minute sync updates an open page after sharing and revoking", async
   await expect.poll(text).toContain("No discussions yet");
   expect(await text()).not.toContain("Shared by Carol");
 
+  // Revoked notes go even if the list can't be loaded again.
+  const gone = await share(db, reader, ["Revoked offline"]);
+  await sync();
+  await expect.poll(text).toContain("Shared by Carol");
+  await db.linkInvitation.delete({ where: { id: gone.grant.id } });
+  await worker.evaluate(() => {
+    (globalThis as unknown as Recorder).held = "comment.getByLinkId";
+  });
+  await sync();
+  await expect.poll(text).not.toContain("Shared by Carol");
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as Recorder;
+    scope.held = undefined;
+    scope.release?.();
+  });
+
   // Shared and revoked between two syncs, so the marker never knew about it.
   await article.keyboard.press("Escape");
   const brief = await share(db, reader, ["Briefly shared"]);
@@ -655,7 +674,8 @@ test("signing out or switching accounts ends the previous reader's work", async 
   // Alice's reply is waiting for an answer she was entitled to. Bob can comment
   // here too, so only the worker stops it from going further.
   await worker.evaluate(() => {
-    (globalThis as unknown as Recorder).held = "comment.getByLinkId";
+    // Only the lookup for this link, the last step before the reply is sent.
+    (globalThis as unknown as Recorder).held = "links.forPage.*linkId";
   });
   await article.keyboard.press("Tab");
   await article.keyboard.press("Enter");
@@ -677,6 +697,7 @@ test("signing out or switching accounts ends the previous reader's work", async 
   });
   await expect.poll(text).toContain("1 comment. " + MARKER);
   expect(await listed()).toEqual(bobList);
+  await article.waitForTimeout(700); // for the released reply to go on
   expect((await calls()).map((c) => c.name)).not.toContain("comment.create");
 
   // Dana signs in without any app page loading. The server refuses the reply.
@@ -726,6 +747,7 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
     "edge",
     "shadow",
     "late",
+    "closed",
     "iframe",
     "frame",
     "script",
@@ -733,13 +755,14 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
     const obstacle = await article.evaluate(
       async ({ kind, home }) => {
         const frame = kind === "iframe" || kind === "frame";
+        const shadow = ["shadow", "late", "closed"].includes(kind);
         const el = document.createElement(frame ? "iframe" : "div");
         el.id = "obstacle";
         // A few pixels wide or only touching the edge: easy to miss by sampling.
         const spot =
           kind === "edge"
             ? [home.x - 40, home.y - 30, 60, 34]
-            : kind === "shadow" || kind === "late"
+            : shadow
               ? [home.x + home.width / 4 - 3, home.y + 4, 6, 12]
               : kind === "frame"
                 ? [innerWidth / 3, 0, (innerWidth * 2) / 3, innerHeight]
@@ -753,10 +776,10 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
         } else if (kind === "script")
           el.style.cssText = style + ";cursor:pointer";
         else {
-          const shadow = kind === "shadow" || kind === "late";
           // A widget that builds itself after the marker has looked at it.
           if (kind === "late") await new Promise((r) => setTimeout(r, 1500));
-          const root = shadow ? el.attachShadow({ mode: "open" }) : el;
+          const mode = kind === "closed" ? "closed" : "open";
+          const root = shadow ? el.attachShadow({ mode }) : el;
           root.innerHTML = `<button style="${style}"></button>`;
         }
         return { x: x!, y: y!, width: width!, height: height! };

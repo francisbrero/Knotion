@@ -35,14 +35,19 @@ const EMBEDS = "iframe,embed,object,video";
 const isPageSized = (r: DOMRect) =>
   r.width > innerWidth / 2 && r.height > innerHeight / 2;
 
-// On-screen controls within "reach" of the left or right edge.
+// On-screen controls within "reach" of the left or right edge, also inside
+// widgets that hide their contents from the page in a closed shadow root.
 function controls(
   scope: Document | ShadowRoot,
   reach: number,
+  host: HTMLElement,
   found: DOMRect[] = [],
 ) {
   for (const el of scope.querySelectorAll("*")) {
-    if (el.shadowRoot) controls(el.shadowRoot, reach, found);
+    if (el === host) continue;
+    const inside =
+      el instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(el);
+    if (inside) controls(inside, reach, host, found);
     if (!el.matches(CONTROLS)) continue;
     const embed = el.matches(EMBEDS);
     // An overlay that lets clicks through has nothing to cover.
@@ -97,7 +102,7 @@ export function createMarker(
   function finder() {
     const width = button.offsetWidth;
     const height = button.offsetHeight;
-    const taken = controls(document, EDGE + width + GAP);
+    const taken = controls(document, EDGE + width + GAP, host);
     const isFree = (right: boolean, y: number) => {
       const x = left(right);
       if (

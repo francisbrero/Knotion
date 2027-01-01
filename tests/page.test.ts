@@ -31,12 +31,18 @@ void test("parameters, paths and app routes that select content do", async () =>
     "https://example.com/story?id=7&page=2#/inbox",
     "https://example.com/story?id=7&page=2#!/inbox",
     "https://example.com/story?id=7&page=2#inbox/123",
+    "https://example.com/story?id=7&page=2#viewer?file=/docs/a",
   ])
     assert.notEqual(await fingerprint(other), base, other);
   assert.notEqual(
     pageKey("https://a.test/#in/1"),
     pageKey("https://a.test/#in/2"),
   );
+  assert.notEqual(
+    pageKey("https://a.test/#viewer?file=/docs/a"),
+    pageKey("https://a.test/#viewer?file=/docs/b"),
+  );
+  assert.equal(pageKey("https://a.test/#top?utm_source=x"), "https://a.test/");
   const route = "https://a.test/#in/1";
   assert.equal(pageKey(route + "?utm_source=mail"), pageKey(route));
   assert.equal(pageKey(route + "?utm_source=mail&id=2"), route + "?id=2");

@@ -43,7 +43,7 @@ let url = currentPage();
 // Set while a list or thread is open, but not the highlight editor: the links a
 // thread depends on, and how to bring an open list up to date.
 let viewing: string[] | undefined;
-let refreshList: (() => Promise<void>) | undefined;
+let refreshList: ((links: string[]) => Promise<void>) | undefined;
 let fromMarker = false;
 let tool: HTMLElement | undefined;
 let panel: HTMLElement | undefined;
@@ -360,8 +360,16 @@ async function openList() {
 
   let shown: string | undefined;
   let latest = 0;
-  refreshList = async () => {
+  refreshList = async (links) => {
     const turn = ++latest;
+    // Take revoked discussions away now, even if the next request fails.
+    if (viewing?.some((id) => !links.includes(id))) {
+      viewing = [];
+      shown = undefined;
+      list.replaceChildren();
+      status.hidden = false;
+      status.textContent = "Loading discussions…";
+    }
     const result = await request({ type: "discussions", url: location.href });
     if (panel !== container || source !== currentPage() || turn !== latest)
       return;
@@ -376,6 +384,7 @@ async function openList() {
     if (answer === shown) return;
     shown = answer;
     const threads: Discussion[] = result.data;
+    viewing = threads.map((thread) => thread.linkId);
     status.hidden = threads.length > 0;
     status.textContent =
       "No discussions yet. Select a passage on the page to start one.";
@@ -405,7 +414,7 @@ async function openList() {
     }
     if (focused) heading.focus({ preventScroll: true });
   };
-  await refreshList();
+  await refreshList([]);
 }
 
 async function openDiscussion(
@@ -740,7 +749,7 @@ async function restorePage() {
     mount();
     marker.show(found, found.settings.place);
   }
-  if (refreshList) void refreshList();
+  if (refreshList) void refreshList(found.links);
   else if (viewing?.some((id) => !found.links.includes(id))) dismiss();
 }
 function pageChanged() {

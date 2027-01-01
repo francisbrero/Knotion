@@ -21,13 +21,14 @@ const withoutTracking = (query: string) =>
     .join("&");
 
 // The address that identifies a page. Section anchors are ignored, but some
-// apps keep their route in the fragment (#/inbox, #!inbox, #inbox/123).
+// apps keep their route in the fragment (#/inbox, #!inbox, #inbox/123, #doc?id=1).
 export function pageKey(value: string) {
   const url = new URL(value);
   url.search = withoutTracking(url.search.slice(1));
   const [route = "", ...query] = url.hash.split("?");
   const kept = withoutTracking(query.join("?"));
-  url.hash = /^#!|\//.test(route) ? route + (kept && "?" + kept) : "";
+  const isRoute = /^#!|\//.test(route) || kept;
+  url.hash = isRoute ? route + (kept && "?" + kept) : "";
   return url.href;
 }
 

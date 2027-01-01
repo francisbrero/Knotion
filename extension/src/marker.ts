@@ -43,8 +43,7 @@ function parentOf(el: Element) {
 // cursor is inherited, so look for the element that sets it: a whole page that
 // takes clicks isn't a control.
 function isScripted(el: Element) {
-  const { cursor, pointerEvents } = getComputedStyle(el);
-  if (cursor !== "pointer" || pointerEvents === "none") return false;
+  if (getComputedStyle(el).cursor !== "pointer") return false;
   let origin = el;
   for (
     let parent = parentOf(el);
@@ -82,9 +81,9 @@ function controls(
           r.right > document.documentElement.clientWidth - reach) &&
         (embed || !isPageSized(r)),
     );
-    if (!near.length || !(el.matches(CONTROLS) || isScripted(el))) continue;
-    // An overlay that lets clicks through has nothing to cover.
-    if (embed && getComputedStyle(el).pointerEvents === "none") continue;
+    // Nothing to step aside for if clicks go through it.
+    if (!near.length || getComputedStyle(el).pointerEvents === "none") continue;
+    if (!el.matches(CONTROLS) && !isScripted(el)) continue;
     if (el.checkVisibility({ checkVisibilityCSS: true })) found.push(...near);
   }
   return found;

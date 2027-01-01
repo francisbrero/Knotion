@@ -46,10 +46,12 @@ async function announce(switched = false) {
 }
 
 // The only place that changes whose list this is. Work started for an earlier
-// reader is dropped, and open tabs close what they showed to them.
-async function become(reader, pages) {
+// reader is dropped, and open tabs close what they showed to them. An answer
+// from before the last change is refused here, where nothing can slip between.
+async function become(started, reader, pages) {
   const previous = await exclusive(async () => {
-    const { reader: previous } = await store.get("reader");
+    if (session !== started) return undefined;
+    const { reader: previous = null } = await store.get("reader");
     if (previous !== reader) {
       session++;
       added.clear();
@@ -57,7 +59,9 @@ async function become(reader, pages) {
     await store.set({ reader, pages: [...new Set([...pages, ...added])] });
     return previous;
   });
+  if (previous === undefined) return false;
   if (reader || previous) await announce(!!previous && previous !== reader);
+  return true;
 }
 
 async function refresh() {
@@ -65,12 +69,10 @@ async function refresh() {
   added.clear();
   try {
     const { reader, pages } = await call("links.fingerprints");
-    // The account changed while this was on its way. Ask again.
-    if (session !== started) return refresh();
-    await become(reader, pages);
+    // If the account changed while this was on its way, ask again.
+    if (!(await become(started, reader, pages))) return refresh();
   } catch (error) {
-    if (error.message === "login" && session === started)
-      await become(null, []);
+    if (error.message === "login") await become(started, null, []);
     throw error;
   }
 }
@@ -120,10 +122,10 @@ async function connect(page) {
       return data;
     } catch (error) {
       check();
-      if (error.message === "login") await become(null, []);
+      if (error.message === "login") await become(started, null, []);
       if (error.message === "switched") {
         // Forget the previous reader now. The next list may not arrive.
-        await become(null, []);
+        await become(started, null, []);
         await syncQuietly();
         throw new Error("changed");
       }

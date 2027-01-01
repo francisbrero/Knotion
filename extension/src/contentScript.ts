@@ -45,6 +45,8 @@ let url = currentPage();
 let viewing: string[] | undefined;
 let refreshList: ((links: string[]) => Promise<void>) | undefined;
 let fromMarker = false;
+// Unsent replies in the open panel, also to an overlapping highlight.
+let replies: Map<string, Draft> | undefined;
 let tool: HTMLElement | undefined;
 let panel: HTMLElement | undefined;
 let refreshTimer: number | undefined;
@@ -100,8 +102,8 @@ function paint() {
 const marker = createMarker(box, root, {
   mount,
   open: () => {
-    const drafts = panel?.querySelectorAll("textarea") ?? [];
-    if ([...drafts].some((draft) => draft.value.trim()))
+    const fields = panel?.querySelectorAll("textarea") ?? [];
+    if (replies?.size || [...fields].some((field) => field.value.trim()))
       toast("Send your draft or close it first.");
     else void openList();
   },
@@ -113,6 +115,7 @@ function dismiss() {
   change = undefined;
   viewing = undefined;
   refreshList = undefined;
+  replies = undefined;
   fromMarker = false;
   panel?.remove();
   panel = undefined;
@@ -434,6 +437,7 @@ async function openDiscussion(
   const title = mark.note ? "Page note" : "Highlight discussion";
   const container = openPanel(title);
   viewing = matches.map((m) => m.linkId);
+  replies = drafts;
   const form = element("form", container);
   const thread = { linkId: mark.linkId, focus: mark.id };
   const seen = new Set<string>();

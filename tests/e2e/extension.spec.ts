@@ -521,6 +521,37 @@ test("a page note opens, clears and takes a reply on the page", async ({
   expect(reply).toMatchObject({ text: "My answer", parentId: note.id });
 });
 
+test("the marker keeps an unsent reply to an overlapping highlight", async ({
+  clipper,
+  db,
+}) => {
+  const { article, sync, press, text } = clipper;
+  const reader = await signIn(article.context(), db);
+  await share(db, reader, ["First topic", "Second topic"]);
+  // The quote must appear once to be marked without a saved range.
+  await article.unroute(isArticle);
+  await article.route(isArticle, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><title>Article</title><p>" + quote,
+    }),
+  );
+  await sync();
+  await article.goto(url);
+  await expect.poll(text).toContain(MARKER);
+  await article.locator("p").click({ position: { x: 30, y: 7 } });
+  await expect.poll(text).toContain("Reply to Carol");
+  await expect.poll(text).toContain("Overlapping highlights (2)");
+  // From the chosen highlight: Open discussion, the author, Reply, the editor.
+  for (let i = 0; i < 4; i++) await article.keyboard.press("Tab");
+  await article.keyboard.insertText("Not sent yet");
+  for (let i = 0; i < 4; i++) await article.keyboard.press("Shift+Tab");
+  await article.keyboard.press("ArrowDown");
+  await expect.poll(text).not.toContain("Not sent yet");
+  await press(MARKER);
+  await expect.poll(text).toContain("Send your draft or close it first.");
+});
+
 test("unrelated pages never reach the app, also inside a single-page app", async ({
   clipper,
   db,
@@ -829,6 +860,10 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
     strip.style.cssText =
       "position:fixed;inset:0 0 0 auto;width:80px;cursor:pointer;pointer-events:none";
     document.body.append(strip);
+    const button = document.createElement("button");
+    button.tabIndex = -1; // keep the marker first in the tab order
+    button.style.cssText = strip.style.cssText;
+    document.body.append(button);
   });
   await article.waitForTimeout(1500);
   expect(await at()).toEqual(home);

@@ -109,7 +109,8 @@ export default function ChromeGuide() {
           <p>
             It compares each page with a list kept in your browser and sends the
             address to HighlightClub only when you open the extension or the
-            page is on that list. Selected text is sent when you save. See <Link href="/privacy">Privacy</Link> for details or{" "}
+            page is on that list. Selected text is sent when you save. See{" "}
+            <Link href="/privacy">Privacy</Link> for details or{" "}
             <Link href="/support">get help</Link>.
           </p>
         </section>

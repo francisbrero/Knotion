@@ -428,10 +428,12 @@ test("unrelated pages never reach the app, also inside a single-page app", async
   clipper,
   db,
 }) => {
-  const { article, labels, sync, calls, worker } = clipper;
+  const { article, labels, sync, pages, calls, worker } = clipper;
   const reader = await signIn(article.context(), db);
   await share(db, reader, ["Hello"]);
   await sync();
+  // Until the list is stored, a lookup would wait and go unnoticed.
+  await expect.poll(pages).toHaveLength(1);
   const sent: string[] = [];
   article.on("request", (request) => sent.push(request.url()));
   await worker.evaluate(() => {
@@ -664,7 +666,7 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
   await article.mouse.up();
   await expect.poll(async () => (await at()).x).toBe(home.x);
   // Dropping it doesn't open the discussions.
-  expect((await clipper.labels()).join()).not.toContain("Hide on this site");
+  expect(await clipper.labels()).not.toContain("Discussions on this page");
 });
 
 test("the marker can be hidden on one site or everywhere", async ({

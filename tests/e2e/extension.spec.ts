@@ -32,6 +32,8 @@ type Recorder = {
   release?: () => void;
   // Opens a storage read that a test holds back.
   read?: () => void;
+  // Every page list the worker stored.
+  lists?: string[][];
 };
 declare const chrome: {
   alarms: {
@@ -41,7 +43,16 @@ declare const chrome: {
     ) => Promise<void>;
     get: (name: string) => Promise<{ periodInMinutes?: number } | undefined>;
   };
-  storage: { local: { get: (key: string) => Promise<{ pages?: string[] }> } };
+  storage: {
+    local: {
+      get: (key: string) => Promise<{ pages?: string[] }>;
+      onChanged: {
+        addListener: (
+          listener: (changes: { pages?: { newValue: string[] } }) => void,
+        ) => void;
+      };
+    };
+  };
 };
 // Two sites with the same text. Only some of their pages are saved.
 const isArticle = (address: URL) =>
@@ -788,6 +799,10 @@ test("signing out or switching accounts ends the previous reader's work", async 
     scope.held = "links.fingerprints";
     const area = chrome.storage.local;
     const get = area.get.bind(area);
+    const lists: string[][] = (scope.lists = []);
+    area.onChanged.addListener(({ pages }) => {
+      if (pages) lists.push(pages.newValue);
+    });
     area.get = async (key) => {
       if (key === "reader") {
         area.get = get;
@@ -809,7 +824,9 @@ test("signing out or switching accounts ends the previous reader's work", async 
   await article.waitForTimeout(300);
   await open("read");
   await waiting("release");
-  expect(await pages()).toEqual([]);
+  expect(
+    await worker.evaluate(() => (globalThis as unknown as Recorder).lists),
+  ).toEqual([[]]);
   await expect.poll(text).not.toContain("Reply to this highlight");
   await expect.poll(text).not.toContain(MARKER);
   await worker.evaluate(() => {

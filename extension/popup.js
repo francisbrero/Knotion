@@ -62,6 +62,20 @@ async function showMarkerSettings(url) {
   everywhere.onchange = () => update({ everywhere: !everywhere.checked });
   await update();
 }
+function showDiscuss(tab, list) {
+  const discuss = $("#discuss");
+  // The app's own pages have no panel.
+  discuss.hidden = new URL(tab.url).origin === API_BASE_URL;
+  discuss.onclick = async () => {
+    try {
+      await chrome.tabs.sendMessage(tab.id, { type: "discuss", list });
+      window.close();
+    } catch {
+      // The tab was open before the extension was installed or updated.
+      ready({ error: "Refresh this page, then try again." });
+    }
+  };
+}
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url || !/^https?:\/\//.test(tab.url)) {
@@ -75,7 +89,8 @@ async function init() {
   void showMarkerSettings(url);
   const result = await request({ type: "prepare", url });
   if (!ready(result)) return;
-  const { personal, discussions } = result.data;
+  const { personal, discussions, comments } = result.data;
+  showDiscuss(tab, comments > 0);
   const section = $("#discussions");
   for (const item of discussions) {
     const open = document.createElement("a");

@@ -127,8 +127,19 @@ button:hover,
 button:disabled {
   opacity: 0.6;
 }
-.action {
+.action,
+#discuss {
   margin-top: 15px;
+}
+#discuss {
+  display: block;
+  line-height: 38px;
+  color: inherit;
+  background: none;
+  border: 1px solid #c6c2b6;
+}
+#discuss:hover {
+  background: #f1eee4;
 }
 :focus-visible {
   outline: 2px solid #b44324;

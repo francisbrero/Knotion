@@ -32,7 +32,7 @@ The [earlier Library walkthrough](https://club.spraiandprai.com/margins-walkthro
 
 ## Chrome extension
 
-Save a page from the Chrome toolbar, or select a passage and click **Highlight**. Add a note and check who can see it before you save.
+Save a page from the Chrome toolbar, or select a passage and click **Highlight**. To talk about the whole page, choose **Discuss this page** in the toolbar popup: the first comment saves the page. Check who can read it before you send, and invite someone by email if you like.
 
 Pages you saved or that were shared with you show a small marker with their comments as you browse. Pages are matched on your device against a [synced list of fingerprints](extension/README.md#the-synced-page-list), so unrelated pages are never sent to HighlightClub.
 

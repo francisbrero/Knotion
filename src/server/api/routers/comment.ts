@@ -9,6 +9,7 @@ import {
   linkFilter,
   linkSelect,
   pagination,
+  sharedCollection,
 } from "../reading";
 import { notifyUsers } from "~/server/events";
 import { audienceIds, audienceSelect } from "../audience";
@@ -56,16 +57,7 @@ export const commentRouter = createTRPCRouter({
             ...(privateOnly && {
               ownerId: user.id,
               invitations: { none: {} },
-              collections: {
-                none: {
-                  collection: {
-                    OR: [
-                      { visibility: "SHARED" },
-                      { invitations: { some: {} } },
-                    ],
-                  },
-                },
-              },
+              collections: { none: { collection: sharedCollection } },
             }),
           },
           select: audienceSelect,

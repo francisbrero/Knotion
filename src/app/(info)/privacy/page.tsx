@@ -50,12 +50,19 @@ export default function Privacy() {
         remembered only in this browser.
       </p>
       <p>
-        Opening the toolbar or the highlight editor sends the current page URL
-        to HighlightClub to look for your saved copy and shared discussions.
+        Opening the toolbar, the highlight editor or{" "}
+        <strong>Discuss this page</strong> sends the current page URL to
+        HighlightClub to look for your saved copy and shared discussions.
         Opening an original from the app, finding a saved page or saving one
         adds its fingerprint to the list right away. Opening a discussion on the
         page marks its Inbox messages as read. The extension does not send a
         list of the pages you visit.
+      </p>
+      <p>
+        The extension’s panel is part of the page you are reading. A website can
+        detect what is typed there, including notes, replies and the email
+        address of someone you invite. On a site you don’t trust, write and
+        invite from HighlightClub instead.
       </p>
 
       <h2>What you save and share</h2>

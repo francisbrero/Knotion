@@ -31,11 +31,13 @@ type Restored = {
 };
 type Destination = {
   id: string;
+  owned: boolean;
   owner: string | null;
   audience: string;
   canComment: boolean;
   shared: boolean;
 };
+type Choice = { id: string; name: string; shared: boolean; audience: string };
 const marks = new Map<Range, SavedMark>();
 // Panels and marks belong to a page, whatever section the reader jumps to.
 const currentPage = () => pageKey(location.href);
@@ -44,8 +46,8 @@ let url = currentPage();
 // panel in line with the links the reader can still open.
 let updatePanel: ((links: string[]) => void) | undefined;
 let fromMarker = false;
-// Unsent replies in the open panel, also to an overlapping highlight.
-let replies: Map<string, Draft> | undefined;
+// Whether the open panel holds something the reader hasn't sent.
+let unsent: (() => boolean) | undefined;
 let tool: HTMLElement | undefined;
 let panel: HTMLElement | undefined;
 let refreshTimer: number | undefined;
@@ -101,19 +103,23 @@ function paint() {
 const marker = createMarker(box, root, {
   mount,
   open: () => {
-    const fields = panel?.querySelectorAll("textarea") ?? [];
-    if (replies?.size || [...fields].some((field) => field.value.trim()))
-      toast("Send your draft or close it first.");
-    else void openList();
+    if (!drafting()) void openList();
   },
   move: (place) => void request({ type: "marker", url: location.href, place }),
 });
+
+// Opening something else would throw an unsent draft away.
+function drafting() {
+  const found = !!unsent?.();
+  if (found) toast("Send your draft or close it first.");
+  return found;
+}
 
 function dismiss() {
   window.clearInterval(refreshTimer);
   change = undefined;
   updatePanel = undefined;
-  replies = undefined;
+  unsent = undefined;
   fromMarker = false;
   panel?.remove();
   panel = undefined;
@@ -167,153 +173,258 @@ function choice(
   return input;
 }
 
-async function openEditor(initial: Range) {
+// Asks again when the readers of a draft are not those it was written for.
+function confirmation(parent: HTMLFormElement) {
+  const review = element("label", parent, "", "review");
+  const consent = element("input", review);
+  consent.type = "checkbox";
+  review.append(
+    " Who can read this changed. Send it to the readers shown below.",
+  );
+  review.hidden = true;
+  return { review, consent };
+}
+
+// Starts a discussion about the passage, or about the whole page without one.
+async function openEditor(initial?: Range) {
   let range = initial;
   const source = url;
-  const container = openPanel(`Save a highlight to ${productName}`);
+  const copy = initial
+    ? {
+        title: `Save a highlight to ${productName}`,
+        heading: "Highlight",
+        label: "Add a note",
+        placeholder: "What stood out?",
+        passage: "highlight",
+        send: "Save highlight",
+        sending: "Saving…",
+        sent: "Highlight saved",
+        moved: "This page changed. Select the passage again.",
+      }
+    : {
+        title: "Discuss this page",
+        heading: "Discuss this page",
+        label: "Comment",
+        placeholder: "What do you think of this page?",
+        passage: "passage",
+        send: "Send comment",
+        sending: "Sending…",
+        sent: "Comment sent",
+        moved: "This page changed. Reopen this panel.",
+      };
+  const container = openPanel(copy.title);
   const form = element("form", container);
-  element("h2", form, "Highlight");
+  element("h2", form, copy.heading);
   const quote = element("blockquote", form);
-  element(
-    "p",
-    form,
-    "Select a different phrase on the page to change the highlight.",
-  );
-  const noteLabel = element("label", form, "Add a note");
+  const hint = element("p", form);
+  const detach = element("button", form, "Remove passage", "quiet");
+  detach.type = "button";
+  const noteLabel = element("label", form, copy.label);
   const note = element("textarea", noteLabel);
   note.maxLength = 10000;
   note.rows = 2;
-  note.placeholder = "What stood out?";
+  note.placeholder = copy.placeholder;
   const destination = element("fieldset", form);
-  element("legend", destination, "Save to");
+  const legend = element("legend", destination, "Save to");
   destination.hidden = true;
   const label = element("label", form, "Collection");
   const select = element("select", label);
   label.hidden = true;
+  const invitation = element("label", form, "Invite someone by email");
+  const invitee = element("input", invitation);
+  invitee.type = "email";
+  invitee.maxLength = 254;
+  invitee.placeholder = "Optional";
+  element(
+    "small",
+    invitation,
+    "Once they accept, they can read and comment on everything here.",
+  );
+  invitation.hidden = true;
   const error = element("p", form);
   error.setAttribute("role", "alert");
   error.hidden = true;
+  const { review, consent } = confirmation(form);
   const footer = element("footer", form);
   const audience = element("small", footer, "Checking your library…");
-  const save = element("button", footer, "Save highlight");
-  save.disabled = true;
+  const save = element("button", footer, copy.send);
   let busy = false;
   let item: Destination | undefined;
+  let choices: Choice[] | undefined;
   const showError = (message: string) => {
     error.hidden = false;
     error.textContent = message;
   };
-  change = (next) => {
+  const update = () => {
+    quote.hidden = !range;
+    detach.hidden = !range || !!initial;
+    hint.textContent = range
+      ? `Select a different phrase on the page to change the ${copy.passage}.`
+      : "To discuss one passage, select it on the page.";
+    note.disabled =
+      detach.disabled =
+      select.disabled =
+      destination.disabled =
+      consent.disabled =
+        busy;
+    // A hidden field must not hold the form back with an unfinished address.
+    invitee.disabled = busy || invitation.hidden;
+    save.textContent = busy ? copy.sending : copy.send;
+    save.disabled =
+      busy ||
+      !choices ||
+      (!range && !note.value.trim()) ||
+      (!review.hidden && !consent.checked);
+  };
+  const pick = (next?: Range) => {
     if (busy) return;
     range = next;
-    quote.textContent = next.toString().trim();
-    const rect = next.getBoundingClientRect();
-    container.classList.toggle(
-      "left",
-      rect.left + rect.width / 2 > window.innerWidth * 0.58,
-    );
-    if ("highlights" in CSS)
-      CSS.highlights.set("knotion-selection", new Highlight(next));
+    quote.textContent = next?.toString().trim() ?? "";
+    if (next) {
+      const rect = next.getBoundingClientRect();
+      container.classList.toggle(
+        "left",
+        rect.left + rect.width / 2 > window.innerWidth * 0.58,
+      );
+    }
+    if ("highlights" in CSS) {
+      if (next) CSS.highlights.set("knotion-selection", new Highlight(next));
+      else CSS.highlights.delete("knotion-selection");
+    }
+    update();
   };
-  change(range);
+  change = pick;
+  unsent = () =>
+    !!note.value.trim() || !!invitee.value.trim() || (!initial && !!range);
+  pick(range);
+  detach.onclick = () => {
+    pick();
+    note.focus({ preventScroll: true });
+  };
+  note.oninput = consent.onchange = update;
   window.getSelection()?.removeAllRanges();
   note.focus({ preventScroll: true });
 
   function signedOut() {
-    audience.textContent = "Sign in, then reopen the highlight.";
+    audience.textContent = "Sign in, then reopen this panel.";
     save.hidden = true;
     link(footer, "Sign in ↗", library, "action");
   }
-  const info = await request({ type: "prepare", url: location.href });
-  if (panel !== container) return;
-  if (info.login) return signedOut();
-  if (info.error) {
-    audience.textContent = "";
-    showError(info.error);
-    return;
-  }
-  const { personal, discussions, choices } = info.data;
-  if (personal || discussions.length) void restorePage();
-  if (!personal) fillChoices(select, choices, audience);
+  // Agreeing to one audience says nothing about another.
+  const reset = () => {
+    consent.checked = false;
+    update();
+  };
+  select.addEventListener("change", reset);
   const choose = (next?: Destination) => {
     item = next;
     label.hidden = !!item;
+    invitation.hidden = !!item && !item.owned;
     if (item) audience.textContent = item.audience;
     else select.dispatchEvent(new Event("change"));
+    reset();
   };
-  if (discussions.length) {
-    destination.hidden = false;
-    choice(destination, "My library", true, () => choose(personal));
+  // Shows where the draft can go. After a change it stays where it was going,
+  // if that is still possible.
+  async function load() {
+    const info = await request({ type: "prepare", url: location.href });
+    if (panel !== container) return;
+    if (info.login) return signedOut();
+    if (info.error) {
+      if (!choices) audience.textContent = "";
+      return showError(info.error);
+    }
+    const personal: Destination | undefined = info.data.personal;
+    const discussions: Destination[] = info.data.discussions;
+    const folder = select.value;
+    choices = info.data.choices as Choice[];
+    if (personal || discussions.length) void restorePage();
+    fillChoices(select, choices, audience);
+    if (choices.some((c) => c.id === folder)) select.value = folder;
+    const kept = discussions.find((d) => d.id === item?.id && d.canComment);
+    if (item && !item.owned && !kept)
+      showError(
+        "You can’t comment on that reader’s copy anymore. This draft will go to your library.",
+      );
+    destination.hidden = !discussions.length;
+    destination.replaceChildren(legend);
+    choice(destination, "My library", !kept, () => choose(personal));
     for (const shared of discussions) {
       const option = choice(
         destination,
         "Shared by " +
           (shared.owner ?? "a reader") +
           (shared.canComment ? "" : " · View only"),
-        false,
+        shared === kept,
         () => choose(shared),
       );
       option.disabled = !shared.canComment;
     }
+    choose(kept ?? personal);
   }
-  choose(personal);
-  save.disabled = false;
+  await load();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (save.disabled) return;
     if (
       currentPage() !== source ||
-      range.toString().trim() !== quote.textContent
+      (range && range.toString().trim() !== quote.textContent)
     ) {
-      showError("This page changed. Select the passage again.");
+      showError(copy.moved);
       return;
     }
-    busy =
-      note.disabled =
-      select.disabled =
-      destination.disabled =
-      save.disabled =
-        true;
+    busy = true;
     error.hidden = true;
-    save.textContent = "Saving…";
+    update();
     const text = note.value.trim();
-    const anchor = serialize(range);
+    const folder = item
+      ? undefined
+      : choices?.find((c) => c.id === select.value);
+    const guest = invitation.hidden ? "" : invitee.value.trim();
     const result = await request({
-      type: "highlight",
+      type: "comment",
       url: location.href,
       title: document.title,
-      quote: quote.textContent,
+      ...(range && { quote: quote.textContent, range: serialize(range) }),
       text,
-      range: anchor,
-      collectionId: !item && select.value ? select.value : null,
+      collectionId: folder?.id,
       linkId: item?.id,
-      shared:
-        item?.shared ??
-        !!choices.find(
-          (c: Pick<Destination, "id" | "shared">) => c.id === select.value,
-        )?.shared,
+      shared: !!(item ?? folder)?.shared,
+      audience: (item ?? folder)?.audience,
+      invitee: guest,
     });
-    busy =
-      note.disabled =
-      select.disabled =
-      destination.disabled =
-      save.disabled =
-        false;
-    save.textContent = "Save highlight";
+    if (result.changed) {
+      // An app may have moved on to a page that is none of our business.
+      if (panel !== container || currentPage() !== source) return;
+      await load();
+      review.hidden = false;
+      footer.scrollIntoView({ block: "nearest" });
+    }
+    busy = false;
+    update();
     if (result.login) return signedOut();
+    if (result.changed) return;
     if (result.error) return showError(result.error);
     if (panel === container) dismiss();
     if (currentPage() === source) {
-      marks.set(range, {
-        text,
-        quote: quote.textContent,
-        id: result.data.focus,
-        linkId: result.data.id,
-        author: result.data.author,
-        owner: item && item !== personal ? (item.owner ?? "a reader") : null,
-      });
+      if (range)
+        marks.set(range, {
+          text,
+          quote: quote.textContent,
+          id: result.data.focus,
+          linkId: result.data.id,
+          author: result.data.author,
+          owner: item && !item.owned ? (item.owner ?? "a reader") : null,
+        });
       paint();
-      toast("Highlight saved", article(result.data));
+      toast(
+        !guest
+          ? copy.sent
+          : result.data.invited
+            ? `${copy.sent} and ${guest} invited`
+            : `${copy.sent}. Check in ${productName} who is invited.`,
+        article(result.data),
+      );
       void restorePage();
     }
   };
@@ -332,7 +443,14 @@ type Thread = {
   audience: string;
   unread: string[];
 };
-type Draft = { text: string; startedPrivate: boolean; parentId?: string };
+// Once the audience shown with a draft has changed, it needs confirmation, also
+// if it changes back: the reader may have added something in between.
+type Draft = {
+  text: string;
+  audience: string;
+  moved?: boolean;
+  parentId?: string;
+};
 
 async function openList() {
   const source = url;
@@ -342,6 +460,10 @@ async function openList() {
   const heading = element("h2", body, "Discussions on this page");
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
+  element("button", body, "Discuss this page", "start").onclick = () => {
+    void openEditor();
+    fromMarker = true;
+  };
   const status = element("p", body, "Loading discussions…", "thread-status");
   status.setAttribute("role", "status");
   const list = element("div", body);
@@ -397,7 +519,7 @@ async function openList() {
     linkIds = threads.map((thread) => thread.linkId);
     status.hidden = threads.length > 0;
     status.textContent =
-      "No discussions yet. Select a passage on the page to start one.";
+      "No discussions yet. Start one about the page, or select a passage.";
     const focused = list.contains(root.activeElement);
     list.replaceChildren();
     for (const thread of threads) {
@@ -455,7 +577,8 @@ async function openDiscussion(
   };
   updatePanel = (links) =>
     keep(matches.filter((m) => links.includes(m.linkId)));
-  replies = drafts;
+  // Includes replies to overlapping highlights.
+  unsent = () => drafts.size > 0;
   const form = element("form", container);
   const thread = { linkId: mark.linkId, focus: mark.id };
   const seen = new Set<string>();
@@ -501,22 +624,23 @@ async function openDiscussion(
   reply.rows = 2;
   reply.placeholder = "Write a reply…";
   reply.value = drafts.get(mark.id)?.text ?? "";
-  const review = element("label", form, "", "review");
-  const consent = element("input", review);
-  consent.type = "checkbox";
-  review.append(
-    " This article is now shared. Allow invited readers to see this draft.",
-  );
+  const { review, consent } = confirmation(form);
   const footer = element("footer", form);
   const audience = element("small", footer);
   const send = element("button", footer, "Send reply");
-  send.disabled = label.hidden = footer.hidden = review.hidden = true;
+  send.disabled = label.hidden = footer.hidden = true;
   let current: Thread | undefined;
   let parentId = drafts.get(mark.id)?.parentId;
   let sending = false;
   const update = () => {
     if (!current) return;
-    const check = current.shared && drafts.get(mark.id)?.startedPrivate;
+    const draft = drafts.get(mark.id);
+    if (draft && draft.audience !== current.audience) {
+      draft.audience = current.audience;
+      draft.moved = true;
+      consent.checked = false;
+    }
+    const check = !!draft?.moved;
     if (!check) consent.checked = false;
     review.hidden = !check || !current.canComment;
     label.hidden = footer.hidden = !current.canComment && !reply.value;
@@ -524,7 +648,7 @@ async function openDiscussion(
       sending ||
       !current.canComment ||
       !reply.value.trim() ||
-      (!!check && !consent.checked);
+      (check && !consent.checked);
     audience.textContent = current.canComment
       ? current.audience
       : "You have view-only access.";
@@ -536,8 +660,8 @@ async function openDiscussion(
       drafts.set(mark.id, {
         text: reply.value,
         parentId,
-        startedPrivate:
-          !current.shared || !!drafts.get(mark.id)?.startedPrivate,
+        audience: drafts.get(mark.id)?.audience ?? current.audience,
+        moved: drafts.get(mark.id)?.moved,
       });
     } else drafts.delete(mark.id);
     update();
@@ -664,6 +788,7 @@ async function openDiscussion(
       text: reply.value.trim(),
       parentId,
       shared: current.shared,
+      audience: current.audience,
       url: location.href,
       ...thread,
     });
@@ -747,6 +872,12 @@ function clearPage() {
   hint?.remove();
   marker.remove();
 }
+// Nothing shown to the previous reader may stay, drafts included.
+function forget() {
+  dismiss();
+  clearPage();
+  root.querySelector(".toast")?.remove();
+}
 async function restorePage() {
   const requestId = ++generation;
   const source = url;
@@ -809,21 +940,24 @@ if (location.origin === API_BASE_URL) {
   document.addEventListener("auxclick", rememberOriginal, true);
 } else {
   chrome.runtime.onMessage.addListener((message, sender) => {
-    if (sender.id !== chrome.runtime.id || message.type !== "synced") return;
+    if (sender.id !== chrome.runtime.id) return;
+    if (message.type === "discuss") {
+      // The reader chose this in the toolbar popup.
+      pageChanged();
+      if (!drafting()) void (message.list ? openList() : openEditor());
+      return;
+    }
+    if (message.type !== "synced") return;
     if (message.switched) {
-      // Nothing shown to the previous reader may stay, drafts included.
-      if (panel) toast(`Your ${productName} account changed.`);
-      dismiss();
-      clearPage();
+      const open = !!panel;
+      forget();
+      if (open) toast(`Your ${productName} account changed.`);
     }
     pageChanged();
     void restorePage();
   });
   // A page kept for the Back button hears nothing about account changes.
-  window.addEventListener("pagehide", () => {
-    dismiss();
-    clearPage();
-  });
+  window.addEventListener("pagehide", forget);
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) void restorePage();
   });

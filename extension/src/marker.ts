@@ -35,14 +35,26 @@ const EMBEDS = "iframe,embed,object,video";
 const isPageSized = (r: DOMRect) =>
   r.width > innerWidth / 2 && r.height > innerHeight / 2;
 
-// Scripts also turn plain elements into buttons, and the cursor shows it. Only
-// the element that sets it counts, not everything inside a clickable page.
-function isScripted(el: Element, scope: Document | ShadowRoot) {
-  const parent =
-    el.parentElement ?? (scope instanceof ShadowRoot ? scope.host : null);
+function parentOf(el: Element) {
+  const root = el.getRootNode();
+  return el.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+}
+// Scripts also turn plain elements into buttons, and the cursor shows it. The
+// cursor is inherited, so look for the element that sets it: a whole page that
+// takes clicks isn't a control.
+function isScripted(el: Element) {
+  const { cursor, pointerEvents } = getComputedStyle(el);
+  if (cursor !== "pointer" || pointerEvents === "none") return false;
+  let origin = el;
+  for (
+    let parent = parentOf(el);
+    parent && getComputedStyle(parent).cursor === "pointer";
+    parent = parentOf(parent)
+  )
+    origin = parent;
   return (
-    getComputedStyle(el).cursor === "pointer" &&
-    (!parent || getComputedStyle(parent).cursor !== "pointer")
+    !origin.contains(document.body) &&
+    !isPageSized(origin.getBoundingClientRect())
   );
 }
 
@@ -70,8 +82,7 @@ function controls(
           r.right > document.documentElement.clientWidth - reach) &&
         (embed || !isPageSized(r)),
     );
-    if (!near.length || !(el.matches(CONTROLS) || isScripted(el, scope)))
-      continue;
+    if (!near.length || !(el.matches(CONTROLS) || isScripted(el))) continue;
     // An overlay that lets clicks through has nothing to cover.
     if (embed && getComputedStyle(el).pointerEvents === "none") continue;
     if (el.checkVisibility({ checkVisibilityCSS: true })) found.push(...near);

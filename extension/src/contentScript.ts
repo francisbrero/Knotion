@@ -99,7 +99,12 @@ function paint() {
 }
 const marker = createMarker(box, root, {
   mount,
-  open: () => void openList(),
+  open: () => {
+    const drafts = panel?.querySelectorAll("textarea") ?? [];
+    if ([...drafts].some((draft) => draft.value.trim()))
+      toast("Send your draft or close it first.");
+    else void openList();
+  },
   move: (place) => void request({ type: "marker", url: location.href, place }),
 });
 

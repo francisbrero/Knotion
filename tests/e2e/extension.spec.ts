@@ -707,9 +707,21 @@ test("signing out or switching accounts ends the previous reader's work", async 
   await startReply();
   const dana = await signIn(context, db, "Dana");
   await invite(db, link.id, dana.email);
+  await worker.evaluate(() => {
+    (globalThis as unknown as Recorder).held = "links.fingerprints";
+  });
   await article.keyboard.press("Tab");
   await article.keyboard.press("Enter");
+  // Everything of Bob's goes before Dana's list arrives, if it ever does.
+  await expect.poll(pages).toEqual([]);
   await expect.poll(text).not.toContain("Reply to this highlight");
+  await expect.poll(text).not.toContain(MARKER);
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as Recorder;
+    scope.held = undefined;
+    scope.release?.();
+  });
+  await expect.poll(text).toContain(MARKER);
   expect(
     await db.comment.findMany({
       where: { linkId: link.id },
@@ -783,9 +795,12 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
         if (frame) {
           el.tabIndex = -1;
           el.style.cssText = style;
-        } else if (kind === "script")
-          el.style.cssText = style + ";cursor:pointer";
-        else {
+        } else if (kind === "script") {
+          // Clickable through a parent that takes up no space itself.
+          el.style.cssText = "display:contents;cursor:pointer";
+          el.attachShadow({ mode: "closed" }).innerHTML =
+            `<div style="${style}"></div>`;
+        } else {
           // A widget that builds itself after the marker has looked at it.
           if (kind === "late") await new Promise((r) => setTimeout(r, 1500));
           const mode = kind === "closed" ? "closed" : "open";
@@ -805,6 +820,16 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
     await article.reload();
     await expect.poll(at).toEqual(home);
   }
+
+  // Clicks pass through these, so there is nothing to step aside for.
+  await article.evaluate(() => {
+    const strip = document.createElement("div");
+    strip.style.cssText =
+      "position:fixed;inset:0 0 0 auto;width:80px;cursor:pointer;pointer-events:none";
+    document.body.append(strip);
+  });
+  await article.waitForTimeout(1500);
+  expect(await at()).toEqual(home);
 
   await article.keyboard.press("Tab");
   await article.keyboard.press("ArrowUp");

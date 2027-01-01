@@ -61,12 +61,16 @@ async function become(reader, pages) {
 }
 
 async function refresh() {
+  const started = session;
   added.clear();
   try {
     const { reader, pages } = await call("links.fingerprints");
+    // The account changed while this was on its way. Ask again.
+    if (session !== started) return refresh();
     await become(reader, pages);
   } catch (error) {
-    if (error.message === "login") await become(null, []);
+    if (error.message === "login" && session === started)
+      await become(null, []);
     throw error;
   }
 }
@@ -118,6 +122,8 @@ async function connect(page) {
       check();
       if (error.message === "login") await become(null, []);
       if (error.message === "switched") {
+        // Forget the previous reader now. The next list may not arrive.
+        await become(null, []);
         await syncQuietly();
         throw new Error("changed");
       }

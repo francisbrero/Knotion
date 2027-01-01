@@ -88,18 +88,22 @@ const syncQuietly = () => sync().catch(() => {});
 
 // Bind one operation to the reader it starts with. The server refuses it once
 // someone else is signed in, and a late answer is never used.
-async function connect() {
+// With a page, connect only if it is on that same reader's list, so an address
+// matched for one account is never sent for another.
+async function connect(page) {
+  const key = page && (await fingerprint(page));
   const read = () =>
-    exclusive(async () => ({
-      started: session,
-      reader: (await store.get("reader")).reader,
-    }));
+    exclusive(async () => {
+      const { reader, pages = [] } = await store.get(["reader", "pages"]);
+      return { started: session, reader, known: !key || pages.includes(key) };
+    });
   let state = await read();
-  if (!state.reader) {
+  if (state.known && !state.reader) {
     await sync();
     state = await read();
   }
-  const { started, reader } = state;
+  const { started, reader, known } = state;
+  if (!known) return;
   if (!reader) throw new Error("login");
   const check = () => {
     if (session !== started) throw new Error("changed");
@@ -129,10 +133,6 @@ async function connect() {
   };
 }
 
-async function known(url) {
-  const { pages = [] } = await store.get("pages");
-  return pages.includes(await fingerprint(url));
-}
 async function remember(url, started) {
   const key = await fingerprint(url);
   const isNew = await exclusive(async () => {
@@ -186,13 +186,13 @@ async function markerSettings(url, { place, hide } = {}) {
 const shared = (collection) =>
   collection.visibility === "SHARED" || collection._count.invitations > 0;
 
-function contents({ root, replies }, item) {
-  const notes = [root, ...replies];
-  return {
-    comments: notes.filter((n) => n.text),
-    unread: notes.map((n) => n.id).filter((id) => item.unread.includes(id)),
-  };
-}
+const unreadIn = (item) => item.unread.filter((c) => c.counts);
+const notesIn = ({ root, replies }) => [root, ...replies];
+const written = (group) => notesIn(group).filter((n) => n.text);
+const within = (group, unread) => {
+  const ids = notesIn(group).map((n) => n.id);
+  return unread.map((c) => c.id).filter((id) => ids.includes(id));
+};
 
 async function handle(message, sender) {
   const { type, url, title, collectionId } = message;
@@ -219,8 +219,9 @@ async function handle(message, sender) {
   if (app) return type === "sync" ? syncQuietly() : remember(url, session);
   if (type === "marker") return markerSettings(url, message);
   if (type === "restore" && !popup) {
-    if (!(await known(url))) return null;
-    const { lookup, forget } = await connect();
+    const connection = await connect(url);
+    if (!connection) return null;
+    const { lookup, forget } = connection;
     // Leave out tracking values: the app only needs to know the page.
     const items = await lookup(pageKey(url), { highlights: true });
     if (!items.length) {
@@ -230,7 +231,7 @@ async function handle(message, sender) {
     return {
       links: items.map((item) => item.id),
       comments: items.reduce((sum, item) => sum + item.commentCount, 0),
-      unread: items.reduce((sum, item) => sum + item.unread.length, 0),
+      unread: items.reduce((sum, item) => sum + unreadIn(item).length, 0),
       settings: await markerSettings(url),
       marks: items.flatMap((item) =>
         item.highlights.map((mark) => ({
@@ -265,8 +266,9 @@ async function handle(message, sender) {
   }
   if (!popup && ["discussions", "thread", "reply", "read"].includes(type)) {
     // The page may have left the list since its panel opened.
-    if (!(await known(url))) throw new Error("changed");
-    const { rpc, lookup } = await connect();
+    const connection = await connect(url);
+    if (!connection) throw new Error("changed");
+    const { rpc, lookup } = connection;
     if (type === "read")
       return rpc(
         "notifications.markDiscussionRead",
@@ -280,7 +282,6 @@ async function handle(message, sender) {
           const notes = await rpc("comment.getByLinkId", { linkId: item.id });
           return conversations(notes).map((group) => {
             const { root } = group;
-            const { comments, unread } = contents(group, item);
             return {
               id: root.id,
               linkId: item.id,
@@ -289,8 +290,8 @@ async function handle(message, sender) {
               note: !root.quote && !root.rangeSelector,
               author: { name: root.author.name },
               owner: item.owned ? null : item.owner,
-              comments: comments.length,
-              unread: unread.length,
+              comments: written(group).length,
+              unread: within(group, unreadIn(item)).length,
             };
           });
         }),
@@ -318,15 +319,15 @@ async function handle(message, sender) {
       );
       return { id: linkId, focus: reply.id };
     }
-    const { comments, unread } = contents(group, item);
     return {
-      comments: comments.map((n) => ({
+      comments: written(group).map((n) => ({
         id: n.id,
         text: n.text,
         name: n.author.name,
         parentId: n.parentId,
       })),
-      unread,
+      // Every comment here with an Inbox message to clear.
+      unread: within(group, item.unread),
       canComment: item.canComment,
       audience: item.audience,
       shared: item.shared,

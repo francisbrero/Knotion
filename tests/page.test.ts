@@ -30,8 +30,13 @@ void test("parameters, paths and app routes that select content do", async () =>
     "https://www.example.com/story?id=7&page=2",
     "https://example.com/story?id=7&page=2#/inbox",
     "https://example.com/story?id=7&page=2#!/inbox",
+    "https://example.com/story?id=7&page=2#inbox/123",
   ])
     assert.notEqual(await fingerprint(other), base, other);
+  assert.notEqual(
+    pageKey("https://a.test/#in/1"),
+    pageKey("https://a.test/#in/2"),
+  );
   assert.equal(
     pageKey("https://example.com/a?q=%20b+c&x"),
     "https://example.com/a?q=%20b+c&x",

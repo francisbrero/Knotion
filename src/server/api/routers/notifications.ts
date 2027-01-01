@@ -8,7 +8,7 @@ import {
   idInput,
   protectedProcedure,
 } from "../trpc";
-import { accessible, pagination } from "../reading";
+import { accessible, discussionNotices, pagination } from "../reading";
 import { notifyUser } from "~/server/events";
 
 const noticeSelect = {
@@ -146,7 +146,7 @@ export const notificationsRouter = createTRPCRouter({
         where: {
           userId,
           isRead: false,
-          type: { in: ["NEW_COMMENT", "COMMENT_REPLY", "DISCUSSION_SHARED"] },
+          type: { in: discussionNotices },
           entityId: { in: input.commentIds },
         },
         data: { isRead: true },

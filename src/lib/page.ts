@@ -15,7 +15,7 @@ function isTracking(parameter: string) {
 }
 
 // The address that identifies a page. Section anchors are ignored, but some
-// apps keep their route in the fragment (#/inbox, #!/inbox).
+// apps keep their route in the fragment (#/inbox, #!inbox, #inbox/123).
 export function pageKey(value: string) {
   const url = new URL(value);
   url.search = url.search
@@ -23,7 +23,7 @@ export function pageKey(value: string) {
     .split("&")
     .filter((parameter) => parameter && !isTracking(parameter))
     .join("&");
-  if (!/^#!?\//.test(url.hash)) url.hash = "";
+  if (!/^#!|\//.test(url.hash)) url.hash = "";
   return url.href;
 }
 

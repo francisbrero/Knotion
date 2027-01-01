@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { execFileSync } from "node:child_process";
 import { cpSync } from "node:fs";
 import { basename } from "node:path";
+import { fingerprint } from "../../src/lib/page";
 import { test as base, expect, isolate, liveUpdates, signIn } from "./fixtures";
 
 const url = "http://127.0.0.1/article";
@@ -87,7 +88,7 @@ const test = base.extend<{ clipper: Clipper }>({
         context.serviceWorkers()[0] ??
         (await context.waitForEvent("serviceworker"));
       const popupURL = new URL("popup.html", worker.url()).href;
-      // Record the worker's requests, and let a test hold one back.
+      // Record the worker's requests, and let a test hold an answer back.
       await worker.evaluate(() => {
         const scope = globalThis as unknown as Recorder;
         const send = scope.fetch;
@@ -95,9 +96,10 @@ const test = base.extend<{ clipper: Clipper }>({
         scope.fetch = async (...args) => {
           const url = new Request(...args).url;
           scope.calls.push(url);
+          const response = await send(...args);
           if (scope.held && url.includes(scope.held))
             await new Promise<void>((resolve) => (scope.release = resolve));
-          return send(...args);
+          return response;
         };
       });
       const calls = async () =>
@@ -340,12 +342,16 @@ async function share(
     data: { url: address, ownerId: owner.id },
   });
   const grant = await invite(db, link.id, reader.email);
-  const add = async (text: string, parentId?: string) => {
+  const add = async (
+    text: string,
+    parentId?: string,
+    passage: string | null = quote,
+  ) => {
     const comment = await db.comment.create({
       data: {
         text,
         parentId,
-        quote: parentId ? null : quote,
+        quote: parentId ? null : passage,
         linkId: link.id,
         authorId: owner.id,
       },
@@ -416,6 +422,62 @@ test("a reader who arrives from elsewhere finds and reads the discussions", asyn
   await expect.poll(labels).toContain("Discussions on this page");
 });
 
+test("a page note opens, clears and takes a reply on the page", async ({
+  clipper,
+  db,
+}) => {
+  test.setTimeout(75_000);
+  const { article, sync, press, text } = clipper;
+  const reader = await signIn(article.context(), db);
+  const { link, add } = await share(db, reader, []);
+  const note = await add("A note on the whole page", undefined, null);
+  const seen = await add("Already read", note.id);
+  const mark = (id: string, isRead: boolean) =>
+    db.notification.update({ where: { id }, data: { isRead } });
+  await mark(seen.notice, true);
+  await sync();
+  await expect.poll(text).toContain("2 comments, 1 unread. " + MARKER);
+
+  // Nothing of it survives in a page that Chrome keeps for the Back button.
+  await press(MARKER);
+  await expect.poll(text).toContain("Page note by Carol");
+  const transition = (type: string) =>
+    article.evaluate(
+      (type) =>
+        window.dispatchEvent(
+          new PageTransitionEvent(type, { persisted: true }),
+        ),
+      type,
+    );
+  await transition("pagehide");
+  await expect.poll(text).not.toContain("Page note by Carol");
+  expect(await text()).not.toContain(MARKER);
+  await transition("pageshow");
+
+  await press(MARKER);
+  await press("A note on the whole page");
+  await expect.poll(text).toContain("Reply to this page note");
+  await expect.poll(() => isRead(db, note.notice)).toBe(true);
+  // Marking a comment unread that was read before the panel opened also lasts.
+  await mark(seen.notice, false);
+  const later = await add("Later", note.id);
+  await expect
+    .poll(() => isRead(db, later.notice), { timeout: 20_000 })
+    .toBe(true);
+  expect(await isRead(db, seen.notice)).toBe(false);
+
+  // Open discussion, then Reply after each of three comments, then the editor.
+  for (let i = 0; i < 7; i++) await article.keyboard.press("Tab");
+  await article.keyboard.insertText("My answer");
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Enter");
+  await expect.poll(text).toContain("Reply sent");
+  const reply = await db.comment.findFirstOrThrow({
+    where: { linkId: link.id, authorId: reader.id },
+  });
+  expect(reply).toMatchObject({ text: "My answer", parentId: note.id });
+});
+
 test("unrelated pages never reach the app, also inside a single-page app", async ({
   clipper,
   db,
@@ -456,8 +518,12 @@ test("unrelated pages never reach the app, also inside a single-page app", async
   await article.evaluate(() => history.pushState(null, "", "/article"));
   await expect.poll(labels).toContain("1 comment, 1 unread. " + MARKER);
   expect((await calls()).map((c) => c.name)).toEqual(["links.forPage"]);
-  await article.evaluate(() => history.pushState(null, "", "/article?id=2"));
-  await expect.poll(text).not.toContain(MARKER);
+  const other = "http://127.0.0.1/article?id=2";
+  await article.evaluate((to) => history.pushState(null, "", to), other);
+  await expect.poll(async () => (await asked()).at(-1)).toBe(other);
+  await article.waitForTimeout(700);
+  expect(await calls()).toHaveLength(1);
+  expect(await text()).not.toContain(MARKER);
   await article.goBack();
   await expect.poll(labels).toContain("1 comment, 1 unread. " + MARKER);
 });
@@ -487,6 +553,14 @@ test("the 15-minute sync updates an open page after sharing and revoking", async
   await expect.poll(text).toContain("1 comment, 1 unread. " + MARKER);
   await press(MARKER);
   await expect.poll(text).toContain("Shared by Carol");
+  // An open list also picks up what is added.
+  const more = await share(db, reader, ["Added later"]);
+  await sync();
+  await expect.poll(text).toContain("2 comments, 2 unread. " + MARKER);
+  await expect
+    .poll(async () => (await text()).split("Shared by Carol").length)
+    .toBeGreaterThan(2);
+  await db.linkInvitation.delete({ where: { id: more.grant.id } });
   await db.linkInvitation.delete({ where: { id: again.grant.id } });
   await sync();
   await expect.poll(text).toContain("0 comments. " + MARKER);
@@ -508,6 +582,18 @@ test("signing out or switching accounts ends the previous reader's work", async 
   };
   const alice = await signIn(context, db);
   const { link, comments } = await share(db, alice, ["Topic"]);
+  // Each reader also has a page of their own, and nobody else's.
+  const own = async (reader: { id: string }, path: string) => {
+    await db.link.create({
+      data: { url: "http://127.0.0.1/" + path, ownerId: reader.id },
+    });
+    return [
+      await fingerprint(url),
+      await fingerprint("http://127.0.0.1/" + path),
+    ].sort();
+  };
+  const listed = async () => (await pages()).sort();
+  const aliceList = await own(alice, "alice");
   const startReply = async () => {
     await press(MARKER);
     await expect.poll(text).toContain("Carol");
@@ -518,23 +604,25 @@ test("signing out or switching accounts ends the previous reader's work", async 
     await article.keyboard.insertText("Written by the previous reader");
   };
   await sync();
+  await expect.poll(listed).toEqual(aliceList);
   await expect.poll(text).toContain(MARKER);
   await startReply();
 
-  // Bob can comment here too, so only the binding stops Alice's reply.
+  // Alice's reply is waiting for an answer she was entitled to. Bob can comment
+  // here too, so only the worker stops it from going further.
   await worker.evaluate(() => {
     (globalThis as unknown as Recorder).held = "comment.getByLinkId";
   });
-  const before = (await calls()).length;
   await article.keyboard.press("Tab");
   await article.keyboard.press("Enter");
   await expect
-    .poll(async () =>
-      (await calls()).slice(before).some((c) => c.name.startsWith("comment.")),
+    .poll(() =>
+      worker.evaluate(() => !!(globalThis as unknown as Recorder).release),
     )
     .toBe(true);
   const bob = await signIn(context, db, "Bob");
   await invite(db, link.id, bob.email);
+  const bobList = await own(bob, "bob");
   await openApp();
   await expect.poll(text).toContain("Your HighlightClub account changed.");
   expect(await text()).not.toContain("Reply to this highlight");
@@ -544,8 +632,10 @@ test("signing out or switching accounts ends the previous reader's work", async 
     scope.release?.();
   });
   await expect.poll(text).toContain("1 comment. " + MARKER);
+  expect(await listed()).toEqual(bobList);
+  expect((await calls()).map((c) => c.name)).not.toContain("comment.create");
 
-  // Carol signs in without any app page loading. The server refuses the reply.
+  // Dana signs in without any app page loading. The server refuses the reply.
   await startReply();
   const dana = await signIn(context, db, "Dana");
   await invite(db, link.id, dana.email);
@@ -559,7 +649,7 @@ test("signing out or switching accounts ends the previous reader's work", async 
     }),
   ).toEqual([{ id: comments[0]?.id }]);
 
-  expect(await pages()).toHaveLength(1);
+  expect(await pages()).not.toEqual([]);
   await context.clearCookies();
   await openApp();
   await expect.poll(pages).toEqual([]);
@@ -576,7 +666,7 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
   clipper,
   db,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(75_000);
   const { article, box, sync } = clipper;
   const reader = await signIn(article.context(), db);
   await share(db, reader, ["Hello"]);
@@ -588,31 +678,43 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
     return (await box(MARKER))!;
   };
   const home = await at();
-  for (const kind of ["edge", "shadow", "iframe", "script"] as const) {
+  for (const kind of [
+    "edge",
+    "shadow",
+    "late",
+    "iframe",
+    "frame",
+    "script",
+  ] as const) {
     const obstacle = await article.evaluate(
-      ({ kind, home }) => {
-        const el = document.createElement(kind === "iframe" ? "iframe" : "div");
+      async ({ kind, home }) => {
+        const frame = kind === "iframe" || kind === "frame";
+        const el = document.createElement(frame ? "iframe" : "div");
         el.id = "obstacle";
         // A few pixels wide or only touching the edge: easy to miss by sampling.
         const spot =
           kind === "edge"
             ? [home.x - 40, home.y - 30, 60, 34]
-            : kind === "shadow"
+            : kind === "shadow" || kind === "late"
               ? [home.x + home.width / 4 - 3, home.y + 4, 6, 12]
-              : [home.x - 20, home.y - 10, home.width + 20, home.height + 20];
+              : kind === "frame"
+                ? [innerWidth / 3, 0, (innerWidth * 2) / 3, innerHeight]
+                : [home.x - 20, home.y - 10, home.width + 20, home.height + 20];
         const [x, y, width, height] = spot;
         const style = `position:fixed;padding:0;border:0;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
-        if (kind === "iframe") {
+        document.body.append(el);
+        if (frame) {
           el.tabIndex = -1;
           el.style.cssText = style;
         } else if (kind === "script")
           el.style.cssText = style + ";cursor:pointer";
-        else
-          (kind === "shadow"
-            ? el.attachShadow({ mode: "open" })
-            : el
-          ).innerHTML = `<button style="${style}"></button>`;
-        document.body.append(el);
+        else {
+          const shadow = kind === "shadow" || kind === "late";
+          const root = shadow ? el.attachShadow({ mode: "open" }) : el;
+          // A widget that fills itself in after the marker has looked at it.
+          if (kind === "late") await new Promise((r) => setTimeout(r, 1500));
+          root.innerHTML = `<button style="${style}"></button>`;
+        }
         return { x: x!, y: y!, width: width!, height: height! };
       },
       { kind, home },

@@ -29,6 +29,8 @@ const CONTROLS = [
     .map((role) => "[role=" + role + "]"),
 ].join();
 
+// Their own controls can be anywhere inside, and the page can't see them.
+const EMBEDS = "iframe,embed,object,video";
 // A wrapper as large as the page is not a control someone aims at.
 const isPageSized = (r: DOMRect) =>
   r.width > innerWidth / 2 && r.height > innerHeight / 2;
@@ -37,11 +39,18 @@ const isPageSized = (r: DOMRect) =>
 function controls(
   scope: Document | ShadowRoot,
   reach: number,
+  watch: (root: ShadowRoot) => void,
   found: DOMRect[] = [],
 ) {
   for (const el of scope.querySelectorAll("*")) {
-    if (el.shadowRoot) controls(el.shadowRoot, reach, found);
+    if (el.shadowRoot) {
+      watch(el.shadowRoot);
+      controls(el.shadowRoot, reach, watch, found);
+    }
     if (!el.matches(CONTROLS)) continue;
+    const embed = el.matches(EMBEDS);
+    // An overlay that lets clicks through has nothing to cover.
+    if (embed && getComputedStyle(el).pointerEvents === "none") continue;
     const near = [...el.getClientRects()].filter(
       (r) =>
         r.width > 0 &&
@@ -50,7 +59,7 @@ function controls(
         r.top < innerHeight &&
         (r.left < reach ||
           r.right > document.documentElement.clientWidth - reach) &&
-        !isPageSized(r),
+        (embed || !isPageSized(r)),
     );
     if (near.length && el.checkVisibility({ checkVisibilityCSS: true }))
       found.push(...near);
@@ -92,7 +101,7 @@ export function createMarker(
   function finder() {
     const width = button.offsetWidth;
     const height = button.offsetHeight;
-    const taken = controls(document, EDGE + width + GAP);
+    const taken = controls(document, EDGE + width + GAP, observe);
     const isFree = (right: boolean, y: number) => {
       const x = left(right);
       if (
@@ -167,13 +176,17 @@ export function createMarker(
   };
   const moving = later(150);
   const observer = new MutationObserver(later(1000));
-  function watch() {
-    observer.observe(document.documentElement, {
+  // Changes inside a shadow root don't reach an observer outside it.
+  function observe(root: Node) {
+    observer.observe(root, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ["class", "style", "hidden", "open"],
     });
+  }
+  function watch() {
+    observe(document.documentElement);
     window.addEventListener("scroll", moving, { capture: true, passive: true });
     window.addEventListener("resize", moving);
   }

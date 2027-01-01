@@ -132,7 +132,7 @@ void test(
     const unread = async (user: typeof owner) =>
       (
         await caller(user).links.forPage({ url: exact.url, variants: true })
-      ).flatMap((l) => l.unread);
+      ).flatMap((l) => l.unread.filter((c) => c.counts).map((c) => c.id));
     assert.deepEqual((await unread(guest)).sort(), [first.id, next.id].sort());
     assert.deepEqual(await unread(owner), []);
     const opened = { commentIds: [first.id] };
@@ -140,6 +140,31 @@ void test(
     assert.equal((await unread(guest)).length, 2);
     await caller(guest).notifications.markDiscussionRead(opened);
     assert.deepEqual(await unread(guest), [next.id]);
+
+    // A bare passage and a pointer to an old comment have Inbox messages to
+    // clear, but they aren't unread comments.
+    const bare = await author.comment.create({
+      linkId: tracked.id,
+      text: "",
+      quote: "A passage",
+    });
+    await db.notification.create({
+      data: {
+        userId: guest.id,
+        entityId: first.id,
+        type: "DISCUSSION_SHARED",
+      },
+    });
+    const targets = async () =>
+      (await caller(guest).links.forPage({ url: exact.url, variants: true }))
+        .flatMap((l) => l.unread.map((c) => c.id))
+        .sort();
+    assert.deepEqual(await unread(guest), [next.id]);
+    assert.deepEqual(await targets(), [bare.id, first.id, next.id].sort());
+    await caller(guest).notifications.markDiscussionRead({
+      commentIds: [bare.id, first.id],
+    });
+    assert.deepEqual(await targets(), [next.id]);
 
     // A request prepared for one reader fails when another is signed in.
     const reply = { linkId: tracked.id, text: "Wrong account" };

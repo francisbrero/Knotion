@@ -9,13 +9,13 @@ import {
 } from "../trpc";
 import {
   accessible,
+  discussionNotices,
   browseInput,
   highlightFilter,
   linkFilter,
   linkSelect,
   pagination,
   type Viewer,
-  writtenFilter,
 } from "../reading";
 import { audienceLabel, canComment, isShared } from "~/lib/article";
 import { fingerprint, pageKey } from "~/lib/page";
@@ -69,8 +69,8 @@ async function accessiblePages(
   return links.filter((link) => URL.canParse(link.url));
 }
 
-// Comments on these links that the reader's Inbox still counts as unread.
-async function unreadComments(
+// Comments on these links that unread Inbox messages point at.
+async function unreadTargets(
   db: Prisma.TransactionClient,
   user: Viewer,
   linkIds: string[],
@@ -79,19 +79,26 @@ async function unreadComments(
     where: {
       userId: user.id,
       isRead: false,
-      type: { in: ["NEW_COMMENT", "COMMENT_REPLY"] },
+      type: { in: discussionNotices },
     },
-    select: { entityId: true },
+    select: { entityId: true, type: true },
   });
   if (!notices.length) return [];
-  return db.comment.findMany({
+  const comments = await db.comment.findMany({
     where: {
       id: { in: notices.map((n) => n.entityId) },
       linkId: { in: linkIds },
-      ...writtenFilter,
     },
-    select: { id: true, linkId: true },
+    select: { id: true, linkId: true, text: true },
   });
+  // A passage without a note, or an older comment someone pointed out, has a
+  // message to clear but isn't an unread comment.
+  const fresh = new Set(
+    notices
+      .filter((n) => n.type !== "DISCUSSION_SHARED")
+      .map((n) => n.entityId),
+  );
+  return comments.map((c) => ({ ...c, counts: !!c.text && fresh.has(c.id) }));
 }
 
 async function organize(
@@ -252,16 +259,18 @@ export const linksRouter = createTRPCRouter({
         },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       });
-      const [items, unread] = await Promise.all([
+      const [items, targets] = await Promise.all([
         find,
-        ids ? unreadComments(ctx.db, user, ids) : [],
+        ids ? unreadTargets(ctx.db, user, ids) : [],
       ]);
       const rank = (item: { url: string }) =>
         exact.in.includes(item.url) ? 0 : 1;
       items.sort((a, b) => rank(a) - rank(b));
       return items.map((item) => ({
         id: item.id,
-        unread: unread.filter((c) => c.linkId === item.id).map((c) => c.id),
+        unread: targets
+          .filter((c) => c.linkId === item.id)
+          .map(({ id, counts }) => ({ id, counts })),
         owned: item.ownerId === user.id,
         owner: item.owner.name,
         archived: !!item.archivedAt,

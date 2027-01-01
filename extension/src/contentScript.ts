@@ -40,8 +40,8 @@ const marks = new Map<Range, SavedMark>();
 // Panels and marks belong to a page, whatever section the reader jumps to.
 const currentPage = () => pageKey(location.href);
 let url = currentPage();
-// Links whose discussions the open panel shows, unless it is the highlight
-// editor, and whether that panel is the list.
+// Set while a list or thread is open, but not the highlight editor: the links a
+// thread depends on, and whether the panel is the list.
 let viewing: string[] | undefined;
 let listing = false;
 let fromMarker = false;
@@ -346,7 +346,6 @@ async function openList() {
     return;
   }
   const threads: Discussion[] = result.data;
-  viewing = threads.map((thread) => thread.linkId);
   if (threads.length) status.remove();
   else
     status.textContent =
@@ -406,7 +405,7 @@ async function openDiscussion(
   viewing = matches.map((m) => m.linkId);
   const form = element("form", container);
   const thread = { linkId: mark.linkId, focus: mark.id };
-  const acknowledged = new Set<string>();
+  const seen = new Set<string>();
   element("h2", form, title);
   if (matches.length > 1) {
     const picker = element("fieldset", form);
@@ -583,20 +582,21 @@ async function openDiscussion(
     update();
     void acknowledge(next);
   }
-  // Clear the Inbox messages for what is on screen. Report each comment once,
-  // so later refreshes don't undo "Mark unread".
+  // Clear the Inbox messages for what is on screen. Only comments that are new
+  // in this panel count, so later refreshes don't undo "Mark unread".
   async function acknowledge(shown: Thread) {
     if (document.visibilityState !== "visible") return;
-    const commentIds = shown.unread.filter((id) => !acknowledged.has(id));
+    const commentIds = shown.unread.filter((id) => !seen.has(id));
+    for (const id of [thread.focus, ...shown.comments.map((n) => n.id)])
+      seen.add(id);
     if (!commentIds.length) return;
-    for (const id of commentIds) acknowledged.add(id);
     const result = await request({
       type: "read",
       url: location.href,
       commentIds,
     });
     if (result.data) void restorePage();
-    else for (const id of commentIds) acknowledged.delete(id);
+    else for (const id of commentIds) seen.delete(id);
   }
   refreshTimer = window.setInterval(() => {
     if (document.visibilityState === "visible") void refresh();
@@ -690,6 +690,8 @@ function selection(event: MouseEvent | KeyboardEvent) {
 }
 
 let generation = 0;
+// What the last lookup found, to tell whether an open list is out of date.
+let latest = "";
 function clearPage() {
   generation++;
   marks.clear();
@@ -705,7 +707,10 @@ async function restorePage() {
   // Keep what is shown if the app can't be reached. Having no data is an answer.
   if (result.error) return;
   const found: Restored | null | undefined = result.data;
-  const lost = viewing?.some((id) => !found?.links.includes(id));
+  const previous = latest;
+  latest = JSON.stringify(
+    found && [found.links, found.comments, found.unread, found.marks.length],
+  );
   if (!found) {
     clearPage();
     if (viewing) dismiss();
@@ -724,10 +729,9 @@ async function restorePage() {
     mount();
     marker.show(found, found.settings.place);
   }
-  if (lost) {
-    if (listing) void openList();
-    else dismiss();
-  }
+  if (listing) {
+    if (latest !== previous) void openList();
+  } else if (viewing?.some((id) => !found.links.includes(id))) dismiss();
 }
 function pageChanged() {
   if (currentPage() === url) return;
@@ -772,6 +776,14 @@ if (location.origin === API_BASE_URL) {
     }
     pageChanged();
     void restorePage();
+  });
+  // A page kept for the Back button hears nothing about account changes.
+  window.addEventListener("pagehide", () => {
+    dismiss();
+    clearPage();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) void restorePage();
   });
   // This stays in the browser unless the page is on the synced list.
   window.addEventListener("focus", () => {

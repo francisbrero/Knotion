@@ -34,6 +34,13 @@ export function accessible(user: Viewer, write = false): Prisma.LinkWhereInput {
   };
 }
 
+// Inbox messages that point at a comment.
+export const discussionNotices = [
+  "NEW_COMMENT",
+  "COMMENT_REPLY",
+  "DISCUSSION_SHARED",
+];
+
 // Counted as a comment. A highlight without a note isn't one.
 export const writtenFilter = {
   text: { not: "" },

@@ -39,9 +39,7 @@ export function fillChoices(select, choices, audience) {
   }
   select.onchange = () => {
     const item = choices.find((c) => c.id === select.value);
-    audience.textContent = item?.shared
-      ? "Shared with " + item.name
-      : "Only you";
+    audience.textContent = item?.audience ?? "Only you";
   };
   select.onchange();
 }

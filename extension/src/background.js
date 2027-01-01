@@ -194,9 +194,12 @@ async function markerSettings(url, { place, hide } = {}) {
 const shared = (collection) =>
   collection.visibility === "SHARED" || collection._count.invitations > 0;
 
-// What the reader saw about who can read a draft no longer holds.
-const audienceMoved = (item, seen) =>
-  item.shared !== seen.shared || item.audience !== seen.audience;
+const asChoice = (collection) => ({
+  id: collection.id,
+  name: collection.name,
+  shared: shared(collection),
+  audience: shared(collection) ? "Shared with " + collection.name : "Only you",
+});
 
 const unreadIn = (item) => item.unread.filter((c) => c.counts);
 const notesIn = ({ root, replies }) => [root, ...replies];
@@ -264,11 +267,7 @@ async function handle(message, sender) {
       personal,
       discussions: items.filter((item) => !item.owned),
       comments: items.reduce((sum, item) => sum + item.commentCount, 0),
-      choices: choices.map((c) => ({
-        id: c.id,
-        name: c.name,
-        shared: shared(c),
-      })),
+      choices: choices.map(asChoice),
     };
   }
   if (type === "save" && popup) {
@@ -320,7 +319,7 @@ async function handle(message, sender) {
     const group = conversations(notes).find((g) => g.root.id === focus);
     if (!group) throw new Error("changed");
     if (type === "reply") {
-      if (!item.canComment || audienceMoved(item, message))
+      if (!item.canComment || item.audience !== message.audience)
         throw new Error("changed");
       const parentId = message.parentId ?? focus;
       if (parentId !== focus && !group.replies.some((n) => n.id === parentId))
@@ -348,31 +347,29 @@ async function handle(message, sender) {
   }
   // A new discussion, about the page or a passage on it.
   if (type === "comment" && !popup) {
-    const { quote, text, range, linkId, invitee, collection } = message;
+    const { quote, text, range, linkId, invitee } = message;
     const { rpc, lookup, remember } = await connect();
     const privateOnly = !message.shared;
     let link;
     if (linkId) {
       [link] = await lookup(url, { linkId });
-      if (!link?.canComment || audienceMoved(link, message))
+      if (!link?.canComment || link.audience !== message.audience)
         throw new Error("changed");
     } else {
-      if (collection?.shared) {
-        const now = (await rpc("collections.getAll")).find(
-          (c) => c.id === collection.id,
-        );
-        if (!now || !shared(now) || now.name !== collection.name)
-          throw new Error("changed");
+      if (collectionId && message.shared) {
+        const choices = (await rpc("collections.getAll")).map(asChoice);
+        const choice = choices.find((c) => c.id === collectionId);
+        if (choice?.audience !== message.audience) throw new Error("changed");
       }
       // A draft without a collection can join a copy saved in the meantime:
       // privateOnly refuses it below if others can read that copy. Otherwise
       // create refuses an existing copy, which may not be in the collection.
       link = await rpc(
-        collection ? "links.create" : "links.save",
+        collectionId ? "links.create" : "links.save",
         {
           url,
           title,
-          collectionId: collection?.id,
+          collectionId,
           privateOnly,
           variants: true,
         },

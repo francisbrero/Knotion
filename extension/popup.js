@@ -72,9 +72,7 @@ function showDiscuss(tab, list) {
       window.close();
     } catch {
       // The tab was open before the extension was installed or updated.
-      status.hidden = false;
-      status.className = "error";
-      status.textContent = "Refresh this page, then try again.";
+      ready({ error: "Refresh this page, then try again." });
     }
   };
 }

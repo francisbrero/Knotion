@@ -208,6 +208,14 @@ const test = base.extend<{ clipper: Clipper }>({
   },
 });
 
+// The popup asks for the active tab, so open its UI in the background.
+async function openPopup({ popupURL }: Clipper, page: Page) {
+  const popup = await page.context().newPage();
+  await page.bringToFront();
+  await popup.goto(popupURL);
+  return popup;
+}
+
 async function startHighlight({ article, labels }: Clipper, note: string) {
   await article.bringToFront();
   await article.locator("p").first().selectText();
@@ -222,12 +230,9 @@ test("the popup saves a page and the clipper restores its original highlight", a
   clipper,
   db,
 }) => {
-  const { article, popupURL, labels } = clipper;
+  const { article, labels } = clipper;
   const context = article.context();
-  // The popup queries the active tab, so open its UI in the background.
-  const popup = await context.newPage();
-  await article.bringToFront();
-  await popup.goto(popupURL);
+  const popup = await openPopup(clipper, article);
   await expect(popup).toHaveTitle("Save to HighlightClub");
   await expect(popup.getByText("HighlightClub", { exact: true })).toBeVisible();
   await expect(popup.getByRole("link", { name: "Privacy" })).toHaveAttribute(
@@ -375,11 +380,8 @@ test("a concurrent shared save cannot publish a private highlight draft", async 
   expect(await count()).toBe(1);
 });
 
-// Start from the toolbar. Only the active tab is told.
-async function discuss({ popupURL }: Clipper, page: Page) {
-  const popup = await page.context().newPage();
-  await page.bringToFront();
-  await popup.goto(popupURL);
+async function discuss(clipper: Clipper, page: Page) {
+  const popup = await openPopup(clipper, page);
   const closed = popup.waitForEvent("close");
   await popup.getByRole("button", { name: "Discuss this page" }).click();
   await closed;
@@ -424,7 +426,7 @@ test("a reader discusses an unsaved page and invites a friend to it", async ({
 
   await guest.page.goto("/inbox");
   await guest.page.getByRole("button", { name: "Accept" }).click();
-  await expect(guest.page.getByText(question)).toBeVisible();
+  await expect(guest.page.getByText(question, { exact: true })).toBeVisible();
 
   // The reader carries on from the marker, without leaving the article.
   await press(MARKER);
@@ -480,9 +482,7 @@ test("a reader discusses an unsaved page and invites a friend to it", async ({
   ).toBe(1);
 
   // A tab that was open before the extension can't show the panel.
-  const popup = await article.context().newPage();
-  await article.bringToFront();
-  await popup.goto(clipper.popupURL);
+  const popup = await openPopup(clipper, article);
   await popup.evaluate(() => {
     (
       chrome as unknown as { tabs: { sendMessage: () => Promise<void> } }
@@ -1402,7 +1402,7 @@ test("the marker can be hidden on one site or everywhere", async ({
   db,
 }) => {
   test.setTimeout(60_000);
-  const { article, sync, press, popupURL, text } = clipper;
+  const { article, sync, press, text } = clipper;
   const reader = await signIn(article.context(), db);
   const sites = ["http://127.0.0.1/", "http://other.test/"] as const;
   for (const site of sites) await share(db, reader, ["Hello"], site);
@@ -1437,10 +1437,7 @@ test("the marker can be hidden on one site or everywhere", async ({
   expect(await visible(two)).toBe(true);
 
   await article.goto(one);
-  const popup = await article.context().newPage();
-  // The popup asks for the active tab.
-  await article.bringToFront();
-  await popup.goto(popupURL);
+  const popup = await openPopup(clipper, article);
   const here = popup.getByLabel("Show on 127.0.0.1");
   await expect(here).not.toBeChecked();
   await here.check();

@@ -37,9 +37,7 @@ type Destination = {
   canComment: boolean;
   shared: boolean;
 };
-type Choice = { id: string; name: string; shared: boolean };
-const AUDIENCE_CHANGED =
-  "Who can read this changed. Send it to the readers shown below.";
+type Choice = { id: string; name: string; shared: boolean; audience: string };
 const marks = new Map<Range, SavedMark>();
 // Panels and marks belong to a page, whatever section the reader jumps to.
 const currentPage = () => pageKey(location.href);
@@ -48,10 +46,8 @@ let url = currentPage();
 // panel in line with the links the reader can still open.
 let updatePanel: ((links: string[]) => void) | undefined;
 let fromMarker = false;
-// Unsent replies in the open panel, also to an overlapping highlight.
-let replies: Map<string, Draft> | undefined;
-// Whether the open editor holds more than the text in its fields.
-let attached: (() => boolean) | undefined;
+// Whether the open panel holds something the reader hasn't sent.
+let unsent: (() => boolean) | undefined;
 let tool: HTMLElement | undefined;
 let panel: HTMLElement | undefined;
 let refreshTimer: number | undefined;
@@ -114,11 +110,7 @@ const marker = createMarker(box, root, {
 
 // Opening something else would throw an unsent draft away.
 function drafting() {
-  const fields = panel?.querySelectorAll("textarea") ?? [];
-  const found =
-    !!replies?.size ||
-    !!attached?.() ||
-    [...fields].some((field) => field.value.trim());
+  const found = !!unsent?.();
   if (found) toast("Send your draft or close it first.");
   return found;
 }
@@ -127,8 +119,7 @@ function dismiss() {
   window.clearInterval(refreshTimer);
   change = undefined;
   updatePanel = undefined;
-  replies = undefined;
-  attached = undefined;
+  unsent = undefined;
   fromMarker = false;
   panel?.remove();
   panel = undefined;
@@ -182,28 +173,57 @@ function choice(
   return input;
 }
 
+// Asks again when the readers of a draft are not those it was written for.
+function confirmation(parent: HTMLFormElement) {
+  const review = element("label", parent, "", "review");
+  const consent = element("input", review);
+  consent.type = "checkbox";
+  review.append(
+    " Who can read this changed. Send it to the readers shown below.",
+  );
+  review.hidden = true;
+  return { review, consent };
+}
+
 // Starts a discussion about the passage, or about the whole page without one.
 async function openEditor(initial?: Range) {
   let range = initial;
   const source = url;
-  const subject = initial ? "Highlight" : "Discuss this page";
-  const action = initial ? "Save highlight" : "Send comment";
-  const container = openPanel(
-    initial ? `Save a highlight to ${productName}` : subject,
-  );
+  const copy = initial
+    ? {
+        title: `Save a highlight to ${productName}`,
+        heading: "Highlight",
+        label: "Add a note",
+        placeholder: "What stood out?",
+        passage: "highlight",
+        send: "Save highlight",
+        sending: "Saving…",
+        sent: "Highlight saved",
+        moved: "This page changed. Select the passage again.",
+      }
+    : {
+        title: "Discuss this page",
+        heading: "Discuss this page",
+        label: "Comment",
+        placeholder: "What do you think of this page?",
+        passage: "passage",
+        send: "Send comment",
+        sending: "Sending…",
+        sent: "Comment sent",
+        moved: "This page changed. Reopen this panel.",
+      };
+  const container = openPanel(copy.title);
   const form = element("form", container);
-  element("h2", form, subject);
+  element("h2", form, copy.heading);
   const quote = element("blockquote", form);
   const hint = element("p", form);
   const detach = element("button", form, "Remove passage", "quiet");
   detach.type = "button";
-  const noteLabel = element("label", form, initial ? "Add a note" : "Comment");
+  const noteLabel = element("label", form, copy.label);
   const note = element("textarea", noteLabel);
   note.maxLength = 10000;
   note.rows = 2;
-  note.placeholder = initial
-    ? "What stood out?"
-    : "What do you think of this page?";
+  note.placeholder = copy.placeholder;
   const destination = element("fieldset", form);
   const legend = element("legend", destination, "Save to");
   destination.hidden = true;
@@ -224,14 +244,10 @@ async function openEditor(initial?: Range) {
   const error = element("p", form);
   error.setAttribute("role", "alert");
   error.hidden = true;
-  const review = element("label", form, "", "review");
-  const consent = element("input", review);
-  consent.type = "checkbox";
-  review.append(" " + AUDIENCE_CHANGED);
-  review.hidden = true;
+  const { review, consent } = confirmation(form);
   const footer = element("footer", form);
   const audience = element("small", footer, "Checking your library…");
-  const save = element("button", footer, action);
+  const save = element("button", footer, copy.send);
   let busy = false;
   let item: Destination | undefined;
   let choices: Choice[] | undefined;
@@ -243,7 +259,7 @@ async function openEditor(initial?: Range) {
     quote.hidden = !range;
     detach.hidden = !range || !!initial;
     hint.textContent = range
-      ? `Select a different phrase on the page to change the ${initial ? "highlight" : "passage"}.`
+      ? `Select a different phrase on the page to change the ${copy.passage}.`
       : "To discuss one passage, select it on the page.";
     note.disabled =
       detach.disabled =
@@ -252,7 +268,7 @@ async function openEditor(initial?: Range) {
       invitee.disabled =
       consent.disabled =
         busy;
-    save.textContent = !busy ? action : initial ? "Saving…" : "Sending…";
+    save.textContent = busy ? copy.sending : copy.send;
     save.disabled =
       busy ||
       !choices ||
@@ -277,7 +293,8 @@ async function openEditor(initial?: Range) {
     update();
   };
   change = pick;
-  attached = () => (!initial && !!range) || !!invitee.value.trim();
+  unsent = () =>
+    !!note.value.trim() || !!invitee.value.trim() || (!initial && !!range);
   pick(range);
   detach.onclick = () => {
     pick();
@@ -292,20 +309,20 @@ async function openEditor(initial?: Range) {
     save.hidden = true;
     link(footer, "Sign in ↗", library, "action");
   }
+  // Agreeing to one audience says nothing about another.
+  const reset = () => {
+    consent.checked = false;
+    update();
+  };
+  select.addEventListener("change", reset);
   const choose = (next?: Destination) => {
     item = next;
     label.hidden = !!item;
     invitation.hidden = !!item && !item.owned;
     if (item) audience.textContent = item.audience;
     else select.dispatchEvent(new Event("change"));
-    // Agreeing to one audience says nothing about another.
-    consent.checked = false;
-    update();
+    reset();
   };
-  select.addEventListener("change", () => {
-    consent.checked = false;
-    update();
-  });
   // Shows where the draft can go. After a change it stays where it was going,
   // if that is still possible.
   async function load() {
@@ -352,10 +369,7 @@ async function openEditor(initial?: Range) {
       currentPage() !== source ||
       (range && range.toString().trim() !== quote.textContent)
     ) {
-      showError(
-        "This page changed. " +
-          (initial ? "Select the passage again." : "Reopen this panel."),
-      );
+      showError(copy.moved);
       return;
     }
     busy = true;
@@ -372,10 +386,10 @@ async function openEditor(initial?: Range) {
       title: document.title,
       ...(range && { quote: quote.textContent, range: serialize(range) }),
       text,
-      collection: folder,
+      collectionId: folder?.id,
       linkId: item?.id,
-      shared: item?.shared ?? !!folder?.shared,
-      audience: item?.audience,
+      shared: !!(item ?? folder)?.shared,
+      audience: (item ?? folder)?.audience,
       invitee: guest,
     });
     if (result.changed) {
@@ -400,13 +414,12 @@ async function openEditor(initial?: Range) {
           owner: item && !item.owned ? (item.owner ?? "a reader") : null,
         });
       paint();
-      const done = initial ? "Highlight saved" : "Comment sent";
       toast(
         !guest
-          ? done
+          ? copy.sent
           : result.data.invited
-            ? `${done} and ${guest} invited`
-            : `${done}. Check in ${productName} who is invited.`,
+            ? `${copy.sent} and ${guest} invited`
+            : `${copy.sent}. Check in ${productName} who is invited.`,
         article(result.data),
       );
       void restorePage();
@@ -555,7 +568,8 @@ async function openDiscussion(
   };
   updatePanel = (links) =>
     keep(matches.filter((m) => links.includes(m.linkId)));
-  replies = drafts;
+  // Includes replies to overlapping highlights.
+  unsent = () => drafts.size > 0;
   const form = element("form", container);
   const thread = { linkId: mark.linkId, focus: mark.id };
   const seen = new Set<string>();
@@ -601,14 +615,11 @@ async function openDiscussion(
   reply.rows = 2;
   reply.placeholder = "Write a reply…";
   reply.value = drafts.get(mark.id)?.text ?? "";
-  const review = element("label", form, "", "review");
-  const consent = element("input", review);
-  consent.type = "checkbox";
-  review.append(" " + AUDIENCE_CHANGED);
+  const { review, consent } = confirmation(form);
   const footer = element("footer", form);
   const audience = element("small", footer);
   const send = element("button", footer, "Send reply");
-  send.disabled = label.hidden = footer.hidden = review.hidden = true;
+  send.disabled = label.hidden = footer.hidden = true;
   let current: Thread | undefined;
   let asked = "";
   let parentId = drafts.get(mark.id)?.parentId;

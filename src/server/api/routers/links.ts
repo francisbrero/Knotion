@@ -70,19 +70,24 @@ async function pages(
   const links = await db.link.findMany({
     where,
     select: { id: true, url: true },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
   });
   // One unreadable address must not hide every other page.
   return links.filter((link) => URL.canParse(link.url));
 }
 
+// Every link to the same page: the exact address first, then the newest.
 async function variantIds(
   db: Prisma.TransactionClient,
   where: Prisma.LinkWhereInput,
   url: string,
 ) {
   const key = pageKey(url);
+  const exact = samePage(url).in;
+  const rank = (link: { url: string }) => (exact.includes(link.url) ? 0 : 1);
   return (await pages(db, where))
     .filter((link) => pageKey(link.url) === key)
+    .sort((a, b) => rank(a) - rank(b))
     .map((link) => link.id);
 }
 
@@ -91,14 +96,10 @@ async function ownLink(
   ownerId: string,
   { url, variants }: Changes,
 ) {
-  const exact = await db.link.findFirst({
-    where: { ownerId, url: samePage(url) },
-  });
-  if (exact || !variants) return exact;
-  return db.link.findFirst({
-    where: { ownerId, id: { in: await variantIds(db, { ownerId }, url) } },
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-  });
+  if (!variants)
+    return db.link.findFirst({ where: { ownerId, url: samePage(url) } });
+  const [id] = await variantIds(db, { ownerId }, url);
+  return id ? db.link.findUnique({ where: { id, ownerId } }) : null;
 }
 
 // Comments on these links that unread Inbox messages point at.
@@ -268,7 +269,6 @@ export const linksRouter = createTRPCRouter({
     )
     .query(async ({ ctx, input }) => {
       const { user } = ctx;
-      const exact = samePage(input.url);
       const ids = input.variants
         ? await variantIds(
             ctx.db,
@@ -279,7 +279,7 @@ export const linksRouter = createTRPCRouter({
       if (ids && !ids.length) return [];
       const find = ctx.db.link.findMany({
         where: {
-          ...(ids ? { id: { in: ids } } : { url: exact }),
+          ...(ids ? { id: { in: ids } } : { url: samePage(input.url) }),
           ...accessible(user),
         },
         select: {
@@ -306,9 +306,7 @@ export const linksRouter = createTRPCRouter({
         find,
         ids ? unreadTargets(ctx.db, user, ids) : [],
       ]);
-      const rank = (item: { url: string }) =>
-        exact.in.includes(item.url) ? 0 : 1;
-      items.sort((a, b) => rank(a) - rank(b));
+      if (ids) items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
       return items.map((item) => ({
         id: item.id,
         unread: targets

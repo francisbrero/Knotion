@@ -346,6 +346,9 @@ async function openList() {
   status.setAttribute("role", "status");
   const list = element("div", body);
   const footer = element("footer", body, "", "hide-marker");
+  // The list pushes these down. Show them once it is in place, so that a click
+  // doesn't land on something else.
+  footer.hidden = true;
   for (const [label, hide] of [
     ["Hide on this site", { site: true }],
     ["Hide on all sites", { everywhere: true }],
@@ -379,6 +382,7 @@ async function openList() {
     const result = await request({ type: "discussions", url: location.href });
     if (panel !== container || source !== currentPage() || turn !== latest)
       return;
+    footer.hidden = false;
     if (result.login || result.error) {
       // Keep a list that is already there. Lost access closes it elsewhere.
       if (shown === undefined)

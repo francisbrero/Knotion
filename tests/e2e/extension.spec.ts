@@ -486,6 +486,7 @@ test("a page note opens, clears and takes a reply on the page", async ({
       scope.delayed = delayed;
       if (!delayed) scope.release?.();
     }, delayed);
+  const before = (await calls()).length;
   await gate("comment.getByLinkId");
   await expect
     .poll(
@@ -496,7 +497,9 @@ test("a page note opens, clears and takes a reply on the page", async ({
     .toBe(true);
   // The unread state must be read after the comments, never alongside.
   await article.waitForTimeout(300);
-  expect((await calls()).at(-1)?.name).toBe("comment.getByLinkId");
+  const since = (await calls()).slice(before).map((c) => c.url);
+  expect(since.join()).toContain("comment.getByLinkId");
+  expect(since.join()).not.toMatch(/links\.forPage[^,]*linkId/);
   const later = await add("Later", note.id);
   await gate();
   await expect

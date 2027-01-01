@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { Session } from "next-auth";
 import { z } from "zod";
 import {
   protectedById,
@@ -16,6 +17,7 @@ import {
   pagination,
 } from "../reading";
 import { audienceLabel, canComment, isShared } from "~/lib/article";
+import { fingerprint, pageKey } from "~/lib/page";
 import { metadataFor } from "~/server/metadata";
 import { notifyUsers } from "~/server/events";
 import { audienceIds, audienceSelect, collectionReaders } from "../audience";
@@ -43,6 +45,7 @@ const fields = z.object({
   collectionId: z.string().nullable().optional(),
 });
 type Changes = z.infer<typeof fields>;
+type Viewer = Session["user"];
 
 // Browsers add a slash on a site's root even if the pasted address had none.
 // Paths, query strings and fragments remain distinct.
@@ -51,6 +54,38 @@ function samePage(value: string) {
   const forms = new Set([value, url.href]);
   if (url.href === url.origin + "/") forms.add(url.origin);
   return { in: [...forms] };
+}
+
+async function accessiblePages(db: Prisma.TransactionClient, user: Viewer) {
+  const links = await db.link.findMany({
+    where: accessible(user),
+    select: { id: true, url: true },
+  });
+  // One unreadable address must not hide every other page.
+  return links.filter((link) => URL.canParse(link.url));
+}
+
+// Comments on these links that the reader's Inbox still counts as unread.
+async function unreadComments(
+  db: Prisma.TransactionClient,
+  user: Viewer,
+  linkIds: string[],
+) {
+  const comments = await db.comment.findMany({
+    where: { linkId: { in: linkIds }, text: { not: "" } },
+    select: { id: true, linkId: true },
+  });
+  const notices = await db.notification.findMany({
+    where: {
+      userId: user.id,
+      isRead: false,
+      type: { in: ["NEW_COMMENT", "COMMENT_REPLY"] },
+      entityId: { in: comments.map((c) => c.id) },
+    },
+    select: { entityId: true },
+  });
+  const unread = new Set(notices.map((n) => n.entityId));
+  return comments.filter((c) => unread.has(c.id));
 }
 
 async function organize(
@@ -164,12 +199,31 @@ const addLink = (reuse: boolean) =>
 export const linksRouter = createTRPCRouter({
   // The clipper must distinguish a personal save from each shared discussion
   // of the same URL. Never silently pick another reader's copy as a write target.
+  // "variants" also matches addresses that differ only by tracking parameters
+  // or a section anchor. The exact address comes first.
   forPage: protectedProcedure
-    .input(z.object({ url: webUrl, highlights: z.boolean().optional() }))
+    .input(
+      z.object({
+        url: webUrl,
+        highlights: z.boolean().optional(),
+        variants: z.boolean().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       const { user } = ctx;
+      const exact = samePage(input.url);
+      const key = pageKey(input.url);
+      const match = input.variants
+        ? {
+            id: {
+              in: (await accessiblePages(ctx.db, user))
+                .filter((link) => pageKey(link.url) === key)
+                .map((link) => link.id),
+            },
+          }
+        : { url: exact };
       const items = await ctx.db.link.findMany({
-        where: { url: samePage(input.url), ...accessible(user) },
+        where: { ...match, ...accessible(user) },
         select: {
           ...linkSelect(user),
           tags: false,
@@ -190,8 +244,17 @@ export const linksRouter = createTRPCRouter({
         },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       });
+      const unread = await unreadComments(
+        ctx.db,
+        user,
+        items.map((item) => item.id),
+      );
+      const rank = (item: { url: string }) =>
+        exact.in.includes(item.url) ? 0 : 1;
+      items.sort((a, b) => rank(a) - rank(b));
       return items.map((item) => ({
         id: item.id,
+        unread: unread.filter((c) => c.linkId === item.id).map((c) => c.id),
         owned: item.ownerId === user.id,
         owner: item.owner.name,
         archived: !!item.archivedAt,
@@ -202,6 +265,13 @@ export const linksRouter = createTRPCRouter({
         highlights: input.highlights ? item.comments : undefined,
       }));
     }),
+  // The extension compares pages with this list in the browser, so it never
+  // has to send the address of a page the reader can't already open here.
+  fingerprints: protectedProcedure.query(async ({ ctx }) => {
+    const links = await accessiblePages(ctx.db, ctx.user);
+    const pages = await Promise.all(links.map((link) => fingerprint(link.url)));
+    return { reader: ctx.user.id, pages: [...new Set(pages)] };
+  }),
   getByUrl: protectedProcedure
     .input(z.object({ url: webUrl, optional: z.boolean().optional() }))
     .query(async ({ ctx, input }) => {

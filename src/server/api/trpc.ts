@@ -56,6 +56,11 @@ export const publicProcedure = t.procedure.use(async ({ next, path }) => {
 
 export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {
   if (!ctx.session?.user?.id) fail("UNAUTHORIZED", "You must be logged in");
+  // The extension names the reader it prepared a request for. The cookie may
+  // belong to someone else by the time the request is sent.
+  const reader = ctx.headers.get("x-reader");
+  if (reader && reader !== ctx.session.user.id)
+    fail("PRECONDITION_FAILED", "A different reader is signed in.");
   return next({ ctx: { session: ctx.session, user: ctx.session.user } });
 });
 

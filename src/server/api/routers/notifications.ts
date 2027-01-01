@@ -136,6 +136,25 @@ export const notificationsRouter = createTRPCRouter({
       return updated;
     }),
 
+  // The extension knows which comments a reader has opened, not which Inbox
+  // messages point at them.
+  markDiscussionRead: protectedProcedure
+    .input(z.object({ commentIds: z.string().array().min(1).max(500) }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.user.id;
+      const { count } = await ctx.db.notification.updateMany({
+        where: {
+          userId,
+          isRead: false,
+          type: { in: ["NEW_COMMENT", "COMMENT_REPLY", "DISCUSSION_SHARED"] },
+          entityId: { in: input.commentIds },
+        },
+        data: { isRead: true },
+      });
+      if (count) await notifyUser(userId, "notification-updated");
+      return { count };
+    }),
+
   markAllAsRead: protectedProcedure.mutation(async ({ ctx }) => {
     const userId = ctx.user.id;
     const changed = await ctx.db.notification.updateManyAndReturn({

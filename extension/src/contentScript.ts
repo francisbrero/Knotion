@@ -40,10 +40,9 @@ const marks = new Map<Range, SavedMark>();
 // Panels and marks belong to a page, whatever section the reader jumps to.
 const currentPage = () => pageKey(location.href);
 let url = currentPage();
-// Set while a list or thread is open, but not the highlight editor: the links a
-// thread depends on, and how to bring an open list up to date.
-let viewing: string[] | undefined;
-let refreshList: ((links: string[]) => Promise<void>) | undefined;
+// Set while a list or thread is open, but not the highlight editor: brings the
+// panel in line with the links the reader can still open.
+let updatePanel: ((links: string[]) => void) | undefined;
 let fromMarker = false;
 // Unsent replies in the open panel, also to an overlapping highlight.
 let replies: Map<string, Draft> | undefined;
@@ -113,8 +112,7 @@ const marker = createMarker(box, root, {
 function dismiss() {
   window.clearInterval(refreshTimer);
   change = undefined;
-  viewing = undefined;
-  refreshList = undefined;
+  updatePanel = undefined;
   replies = undefined;
   fromMarker = false;
   panel?.remove();
@@ -340,7 +338,6 @@ async function openList() {
   const source = url;
   const container = openPanel("Discussions on this page");
   fromMarker = true;
-  viewing = [];
   const body = element("div", container, "", "discussions");
   const heading = element("h2", body, "Discussions on this page");
   heading.tabIndex = -1;
@@ -367,12 +364,13 @@ async function openList() {
   }
 
   let shown: string | undefined;
+  let linkIds: string[] = [];
   let latest = 0;
-  refreshList = async (links) => {
+  const refresh = async (links: string[]) => {
     const turn = ++latest;
     // Take revoked discussions away now, even if the next request fails.
-    if (viewing?.some((id) => !links.includes(id))) {
-      viewing = [];
+    if (linkIds.some((id) => !links.includes(id))) {
+      linkIds = [];
       shown = undefined;
       list.replaceChildren();
       status.hidden = false;
@@ -392,7 +390,7 @@ async function openList() {
     if (answer === shown) return;
     shown = answer;
     const threads: Discussion[] = result.data;
-    viewing = threads.map((thread) => thread.linkId);
+    linkIds = threads.map((thread) => thread.linkId);
     status.hidden = threads.length > 0;
     status.textContent =
       "No discussions yet. Select a passage on the page to start one.";
@@ -422,7 +420,8 @@ async function openList() {
     }
     if (focused) heading.focus({ preventScroll: true });
   };
-  await refreshList([]);
+  updatePanel = (links) => void refresh(links);
+  await refresh([]);
 }
 
 async function openDiscussion(
@@ -436,7 +435,16 @@ async function openDiscussion(
   const subject = mark.note ? "page note" : "highlight";
   const title = mark.note ? "Page note" : "Highlight discussion";
   const container = openPanel(title);
-  viewing = matches.map((m) => m.linkId);
+  // Losing one of several overlapping highlights keeps the others, and what the
+  // reader is writing there.
+  updatePanel = (links) => {
+    const left = matches.filter((m) => links.includes(m.linkId));
+    if (left.length === matches.length) return;
+    for (const m of matches) if (!left.includes(m)) drafts.delete(m.id);
+    if (left.length)
+      void openDiscussion(left, Math.max(0, left.indexOf(mark)), drafts);
+    else dismiss();
+  };
   replies = drafts;
   const form = element("form", container);
   const thread = { linkId: mark.linkId, focus: mark.id };
@@ -565,12 +573,13 @@ async function openDiscussion(
     fetching = false;
     if (panel !== container || source !== currentPage() || sending) return;
     if (result.login || result.changed) {
-      dismiss();
       toast(
         result.error ?? `Sign in to ${productName} to view this discussion.`,
         library,
       );
-      void restorePage();
+      // Keeps an overlapping discussion that is still open to the reader.
+      await restorePage();
+      if (panel === container) dismiss();
       return;
     }
     if (result.error) {
@@ -742,7 +751,7 @@ async function restorePage() {
   const found: Restored | null | undefined = result.data;
   if (!found) {
     clearPage();
-    if (viewing) dismiss();
+    if (updatePanel) dismiss();
     return;
   }
   marks.clear();
@@ -758,8 +767,7 @@ async function restorePage() {
     mount();
     marker.show(found, found.settings.place);
   }
-  if (refreshList) void refreshList(found.links);
-  else if (viewing?.some((id) => !found.links.includes(id))) dismiss();
+  updatePanel?.(found.links);
 }
 function pageChanged() {
   if (currentPage() === url) return;

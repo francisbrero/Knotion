@@ -15,10 +15,12 @@ export function InviteFriend() {
   if (email.isLoading) return <Loading />;
   if (email.data === false)
     return (
-      <div className="fields">
-        <p>Email is off. Copy the link and send it to your friend.</p>
+      <>
+        <p className="mb-2">
+          Email is off. Copy the link and send it to your friend.
+        </p>
         <CopyInvitation path="/" />
-      </div>
+      </>
     );
   return (
     <Form

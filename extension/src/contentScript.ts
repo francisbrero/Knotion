@@ -435,39 +435,42 @@ async function openDiscussion(
   const subject = mark.note ? "page note" : "highlight";
   const title = mark.note ? "Page note" : "Highlight discussion";
   const container = openPanel(title);
-  // Losing one of several overlapping highlights keeps the others, and what the
-  // reader is writing there.
-  updatePanel = (links) => {
-    const left = matches.filter((m) => links.includes(m.linkId));
-    if (left.length === matches.length) return;
-    for (const m of matches) if (!left.includes(m)) drafts.delete(m.id);
-    if (left.length)
-      void openDiscussion(left, Math.max(0, left.indexOf(mark)), drafts);
-    else dismiss();
+  const rows = new Map<SavedMark, Element | null>();
+  // Losing one of several overlapping highlights keeps the others, with what the
+  // reader is writing or sending there.
+  const keep = (left: SavedMark[]) => {
+    for (const m of matches.filter((m) => !left.includes(m))) {
+      drafts.delete(m.id);
+      rows.get(m)?.remove();
+    }
+    matches = left;
+    if (!left.length) dismiss();
+    else if (!left.includes(mark)) void openDiscussion(left, 0, drafts);
+    else if (left.length === 1) picker.remove();
+    else legend.textContent = overlapping();
   };
+  updatePanel = (links) =>
+    keep(matches.filter((m) => links.includes(m.linkId)));
   replies = drafts;
   const form = element("form", container);
   const thread = { linkId: mark.linkId, focus: mark.id };
   const seen = new Set<string>();
   element("h2", form, title);
-  if (matches.length > 1) {
-    const picker = element("fieldset", form);
-    element(
-      "legend",
+  const overlapping = () => "Overlapping highlights (" + matches.length + ")";
+  const picker = element("fieldset", form);
+  const legend = element("legend", picker, overlapping());
+  for (const m of matches) {
+    const input = choice(
       picker,
-      "Overlapping highlights (" + matches.length + ")",
+      (m.owner ? "Shared by " + m.owner : "My library") +
+        " · " +
+        (m.text || m.quote || "Highlight").slice(0, 60),
+      m === mark,
+      () => void openDiscussion(matches, matches.indexOf(m), drafts),
     );
-    matches.forEach((m, i) =>
-      choice(
-        picker,
-        (m.owner ? "Shared by " + m.owner : "My library") +
-          " · " +
-          (m.text || m.quote || "Highlight").slice(0, 60),
-        i === index,
-        () => void openDiscussion(matches, i, drafts),
-      ),
-    );
+    rows.set(m, input.parentElement);
   }
+  if (matches.length === 1) picker.remove();
   if (!mark.note) element("blockquote", form, mark.quote ?? "Saved selection");
   const open = link(
     form,
@@ -577,9 +580,9 @@ async function openDiscussion(
         result.error ?? `Sign in to ${productName} to view this discussion.`,
         library,
       );
-      // Keeps an overlapping discussion that is still open to the reader.
-      await restorePage();
-      if (panel === container) dismiss();
+      // Only this discussion is known to be gone. The others check themselves.
+      keep(result.login ? [] : matches.filter((m) => m !== mark));
+      void restorePage();
       return;
     }
     if (result.error) {
@@ -650,8 +653,7 @@ async function openDiscussion(
     e.preventDefault();
     if (send.disabled || !current || source !== currentPage()) return;
     sending = send.disabled = reply.disabled = true;
-    const picker = form.querySelector("fieldset");
-    if (picker) picker.disabled = true;
+    picker.disabled = true;
     send.textContent = "Sending…";
     const response = await request({
       type: "reply",
@@ -667,7 +669,7 @@ async function openDiscussion(
       status.textContent =
         response.error ?? `Sign in to ${productName} to reply.`;
       sending = reply.disabled = false;
-      if (picker) picker.disabled = false;
+      picker.disabled = false;
       send.textContent = "Send reply";
       update();
       if (response.changed) void refresh();

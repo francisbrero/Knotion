@@ -538,8 +538,8 @@ test("an unsent reply survives the marker and losing an overlapping highlight", 
   clipper,
   db,
 }) => {
-  test.setTimeout(60_000);
-  const { article, sync, press, text } = clipper;
+  test.setTimeout(90_000);
+  const { article, sync, press, text, worker } = clipper;
   const reader = await signIn(article.context(), db);
   // The newest link comes first.
   const second = await share(db, reader, ["Second topic"]);
@@ -573,12 +573,26 @@ test("an unsent reply survives the marker and losing an overlapping highlight", 
   await article.keyboard.press("ArrowUp");
   await expect.poll(text).toContain("Not sent yet");
 
+  // The other highlight goes while the reply is being sent.
+  const hold = (pattern?: string) =>
+    worker.evaluate((pattern) => {
+      const scope = globalThis as unknown as Recorder;
+      scope.held = pattern;
+      const resume = scope.release;
+      scope.release = undefined;
+      resume?.();
+    }, pattern);
+  await hold("comment.create");
+  await press("Send reply");
+  await expect
+    .poll(() =>
+      worker.evaluate(() => !!(globalThis as unknown as Recorder).release),
+    )
+    .toBe(true);
   await db.linkInvitation.delete({ where: { id: second.grant.id } });
   await sync();
   await expect.poll(text).not.toContain("Overlapping highlights");
-  await expect.poll(text).toContain("Not sent yet");
-  await expect.poll(text).toContain("Reply to Carol");
-  await press("Send reply");
+  await hold();
   await expect.poll(text).toContain("Reply sent");
   const reply = await db.comment.findFirstOrThrow({
     where: { authorId: reader.id },
@@ -588,6 +602,25 @@ test("an unsent reply survives the marker and losing an overlapping highlight", 
     linkId: first.link.id,
     parentId: first.comments[0]?.id,
   });
+
+  // The chosen highlight goes, and the page can't be looked up again.
+  const third = await share(db, reader, ["Third topic"]);
+  await sync();
+  await expect.poll(text).toContain("3 comments");
+  await article.locator("p").click({ position: { x: 30, y: 7 } });
+  await expect.poll(text).toContain("Overlapping highlights (2)");
+  await article.keyboard.press("ArrowDown");
+  await expect.poll(text).toContain("Not sent yet"); // the reply just sent
+  for (let i = 0; i < 6; i++) await article.keyboard.press("Tab");
+  await article.keyboard.insertText("Still writing");
+  await expect.poll(text).toContain("Still writing");
+  for (let i = 0; i < 6; i++) await article.keyboard.press("Shift+Tab");
+  await article.keyboard.press("ArrowUp");
+  await expect.poll(text).not.toContain("Still writing");
+  await hold("links.forPage.*highlights");
+  await db.linkInvitation.delete({ where: { id: third.grant.id } });
+  await expect.poll(text, { timeout: 20_000 }).toContain("Still writing");
+  await hold();
 });
 
 test("unrelated pages never reach the app, also inside a single-page app", async ({

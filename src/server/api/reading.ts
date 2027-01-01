@@ -5,6 +5,9 @@ export type Viewer = Session["user"];
 
 const idAndName = { id: true, name: true } as const;
 
+// Every invitation stores the address the way readerEmail reads it.
+export const inviteeEmail = z.string().trim().email().max(254).toLowerCase();
+
 export function readerEmail(user: Viewer) {
   const email = user.email?.trim().toLowerCase();
   return email?.length ? email : null;

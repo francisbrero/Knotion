@@ -56,6 +56,12 @@ async function allowEmail(db: Database, { kind, owner, email }: Invitation) {
   return withinLimit(db, "to:" + email, 5);
 }
 
+const shared = {
+  article: "an article",
+  discussion: "a discussion",
+  collection: "a collection of articles",
+};
+
 // The invitation id identifies the destination. Only the invited Google
 // account can accept. Keep titles, URLs, quotes and messages inside the app.
 function invitationBody(invite: Invitation, origin: string) {
@@ -74,13 +80,7 @@ function invitationBody(invite: Invitation, origin: string) {
         }
       : {
           subject: `You’re invited to read together on ${productName}`,
-          introduction: `${who} shared ${
-            {
-              article: "an article",
-              discussion: "a discussion",
-              collection: "a collection of articles",
-            }[invite.kind]
-          } with you.`,
+          introduction: `${who} shared ${shared[invite.kind]} with you.`,
           instructions: `Sign in to ${productName} with the Google account that received this email. You can review the invitation before you accept.`,
           action: "View invitation",
           url: new URL("/invite/" + encodeURIComponent(invite.id), origin).href,

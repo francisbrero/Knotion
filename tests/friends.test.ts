@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import Pusher from "pusher";
 
 const local =
@@ -69,10 +69,8 @@ void test("friend invitations", { skip: !local }, async (t) => {
     });
     await api.collections.invite({ collectionId, email, role: "VIEW" });
   }
-  const part = (name: string, run: (t: TestContext) => Promise<void>) =>
-    t.test(name, run);
 
-  await part(
+  await t.test(
     "the email links to sign-in and holds nothing private",
     async () => {
       const alice = await reader(
@@ -108,7 +106,7 @@ void test("friend invitations", { skip: !local }, async (t) => {
     },
   );
 
-  await part("one reader emails an address once", async () => {
+  await t.test("one reader emails an address once", async () => {
     const [alice, carol] = [await reader(), await reader()];
     const email = address();
     await Promise.all([
@@ -121,7 +119,7 @@ void test("friend invitations", { skip: !local }, async (t) => {
     assert.equal(await sent(email), 2);
   });
 
-  await part("an account is invisible to the inviter", async () => {
+  await t.test("an account is invisible to the inviter", async () => {
     const member = await reader(randomUUID() + "-Member@example.test");
     const before = events.mock.callCount();
     async function invite(email: string) {
@@ -163,7 +161,7 @@ void test("friend invitations", { skip: !local }, async (t) => {
     assert(!JSON.stringify(channels).includes(member.id));
   });
 
-  await part("limits are shared with the other invitations", async () => {
+  await t.test("limits are shared with the other invitations", async () => {
     const email = address();
     for (let i = 0; i < 4; i++) await inviteToCollection(await reader(), email);
     await (await reader()).api.sharing.inviteFriend({ email });
@@ -187,60 +185,64 @@ void test("friend invitations", { skip: !local }, async (t) => {
     assert.equal(await rows(blocked), 0);
   });
 
-  await part("only an email that can't have been sent is retried", async () => {
-    const alice = await reader();
-    const invite = (email: string) => alice.api.sharing.inviteFriend({ email });
-    const refused = address();
-    statuses.push(422);
-    await invite(refused);
-    assert.equal(await sent(refused), 1);
-    await invite(refused);
-    assert.equal(await sent(refused), 2);
+  await t.test(
+    "only an email that can't have been sent is retried",
+    async () => {
+      const alice = await reader();
+      const invite = (email: string) =>
+        alice.api.sharing.inviteFriend({ email });
+      const refused = address();
+      statuses.push(422);
+      await invite(refused);
+      assert.equal(await sent(refused), 1);
+      await invite(refused);
+      assert.equal(await sent(refused), 2);
 
-    for (const answers of [
-      [503, 422],
-      [409, 409, 409],
-    ]) {
+      for (const answers of [
+        [503, 422],
+        [409, 409, 409],
+      ]) {
+        const email = address();
+        const start = requests.length;
+        statuses.push(...answers);
+        await invite(email);
+        const tries = requests.slice(start);
+        assert.equal(tries.length, answers.length);
+        const keys = tries.map((r) => r.headers.get("idempotency-key"));
+        assert(keys[0]?.startsWith("knotion-invite-"));
+        assert.equal(new Set(keys).size, 1);
+        const bodies = await Promise.all(tries.map((r) => r.clone().text()));
+        assert.equal(new Set(bodies).size, 1);
+        await invite(email);
+        assert.equal(requests.length, start + answers.length);
+      }
+
+      // The sender's limit is counted first, then the address is claimed, then
+      // the recipient's limit fails.
       const email = address();
-      const start = requests.length;
-      statuses.push(...answers);
-      await invite(email);
-      const tries = requests.slice(start);
-      assert.equal(tries.length, answers.length);
-      const keys = tries.map((r) => r.headers.get("idempotency-key"));
-      assert(keys[0]?.startsWith("knotion-invite-"));
-      assert.equal(new Set(keys).size, 1);
-      const bodies = await Promise.all(tries.map((r) => r.clone().text()));
-      assert.equal(new Set(bodies).size, 1);
-      await invite(email);
-      assert.equal(requests.length, start + answers.length);
-    }
-
-    // The sender's limit is counted first, then the address is claimed, then
-    // the recipient's limit fails.
-    const email = address();
-    let upserts = 0;
-    let claimed = 0;
-    const failing = db.$extends({
-      query: {
-        invitationEmailLimit: {
-          async upsert({ args, query }) {
-            if (++upserts < 2) return query(args);
-            claimed = await rows(email);
-            throw new Error("Database unavailable");
+      let upserts = 0;
+      let claimed = 0;
+      const failing = db.$extends({
+        query: {
+          invitationEmailLimit: {
+            async upsert({ args, query }) {
+              if (++upserts < 2) return query(args);
+              claimed = await rows(email);
+              throw new Error("Database unavailable");
+            },
           },
         },
-      },
-    }) as unknown as Database;
-    await alice.as(failing).sharing.inviteFriend({ email });
-    assert.equal(claimed, 1);
-    assert.equal(await sent(email), 0);
-    assert.equal(await rows(email), 0);
-    await invite(email);
-    assert.equal(await sent(email), 1);
-  });
+      }) as unknown as Database;
+      await alice.as(failing).sharing.inviteFriend({ email });
+      assert.equal(claimed, 1);
+      assert.equal(await sent(email), 0);
+      assert.equal(await rows(email), 0);
+      await invite(email);
+      assert.equal(await sent(email), 1);
+    },
+  );
 
-  await part("joining gives neither reader access to the other", async () => {
+  await t.test("joining gives neither reader access to the other", async () => {
     const alice = await reader();
     const email = address();
     await alice.api.sharing.inviteFriend({ email });

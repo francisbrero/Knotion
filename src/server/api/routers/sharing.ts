@@ -8,12 +8,11 @@ import {
   inviteFriend,
 } from "~/server/invitations";
 import { audienceIds, audienceSelect, readerIds } from "../audience";
-import { accessible, readerEmail } from "../reading";
+import { accessible, inviteeEmail, readerEmail } from "../reading";
 import { createTRPCRouter, fail, protectedProcedure } from "../trpc";
 
 const id = z.object({ id: z.string().min(1) });
 const role = z.enum(["COMMENT", "VIEW"]);
-const email = z.string().trim().email().max(254).toLowerCase();
 function unavailable(): never {
   fail("NOT_FOUND", "This invitation is no longer available.");
 }
@@ -116,7 +115,7 @@ export const sharingRouter = createTRPCRouter({
     .input(
       z.object({
         linkId: z.string().min(1),
-        email,
+        email: inviteeEmail,
         role,
         message: z.string().trim().max(500).optional(),
         focusId: z.string().min(1).optional(),
@@ -167,7 +166,7 @@ export const sharingRouter = createTRPCRouter({
   // An invitation to the app itself. Both refusals depend only on the caller
   // and the configuration, never on whether the address has an account.
   inviteFriend: protectedProcedure
-    .input(z.object({ email }))
+    .input(z.object({ email: inviteeEmail }))
     .mutation(async ({ ctx, input }) => {
       if (input.email === readerEmail(ctx.user))
         fail("BAD_REQUEST", "That’s your own address.");

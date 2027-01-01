@@ -45,7 +45,7 @@ export function InviteFriend() {
           placeholder="friend@example.com"
           onChange={(e) => {
             setAddress(e.target.value);
-            if (invite.error || invite.isSuccess) invite.reset();
+            invite.reset();
           }}
         />
       </label>

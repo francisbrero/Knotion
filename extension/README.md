@@ -42,7 +42,7 @@ Run `pnpm extension:package` at the repository root with the `zip` utility insta
 
 - Click the toolbar icon, optionally choose a collection, and click **Save link**. If the page is already saved, open it in HighlightClub to edit its collections or restore it from the archive.
 - Select text on an HTTP or HTTPS page and click **Highlight**. If someone shared the page with you, choose **My library** or their copy. Your library is selected first. Check the audience, optionally add a note and click **Save highlight**. A new personal copy is added to the library automatically.
-- After accepting an invitation in HighlightClub, use **Read original** or open the extension toolbar on the article to see shared marks. Hover to preview a note. Click the mark to see its discussion and reply. When highlights overlap, choose the passage and reader in the panel. View-only discussions have no reply field.
+- After accepting an invitation in HighlightClub, shared marks appear on the article however you reach it. If they don’t show yet, use **Read original** or open the extension toolbar there. Hover to preview a note. Click the mark to see its discussion and reply. When highlights overlap, choose the passage and reader in the panel. View-only discussions have no reply field.
 - Use the reply box to discuss the passage, or click **Reply** next to a comment to answer that reader. The open panel refreshes every 15 seconds while the tab is visible. Click a reader’s name to open their comment in HighlightClub, where you can share it.
 
 Chrome restricts extensions on internal browser pages and the Chrome Web Store. The clipper skips text fields and editable content.

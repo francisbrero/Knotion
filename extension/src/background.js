@@ -120,16 +120,20 @@ async function connect() {
       throw error;
     }
   }
-  const lookup = (url, highlights = false) =>
-    rpc("links.forPage", { url, highlights, variants: true });
-  return { rpc, lookup, started };
+  return {
+    rpc,
+    lookup: (url, options) =>
+      rpc("links.forPage", { url, variants: true, ...options }),
+    remember: (url) => remember(url, started),
+    forget: (url) => forget(url, started),
+  };
 }
 
 async function known(url) {
   const { pages = [] } = await store.get("pages");
   return pages.includes(await fingerprint(url));
 }
-async function remember(url, started = session) {
+async function remember(url, started) {
   const key = await fingerprint(url);
   const isNew = await exclusive(async () => {
     if (session !== started) return false;
@@ -182,6 +186,14 @@ async function markerSettings(url, { place, hide } = {}) {
 const shared = (collection) =>
   collection.visibility === "SHARED" || collection._count.invitations > 0;
 
+function contents({ root, replies }, item) {
+  const notes = [root, ...replies];
+  return {
+    comments: notes.filter((n) => n.text),
+    unread: notes.map((n) => n.id).filter((id) => item.unread.includes(id)),
+  };
+}
+
 async function handle(message, sender) {
   const { type, url, title, collectionId } = message;
   const popup = sender.url === chrome.runtime.getURL("popup.html");
@@ -204,15 +216,15 @@ async function handle(message, sender) {
     address.password
   )
     throw new Error("invalid");
-  if (app) return type === "sync" ? syncQuietly() : remember(url);
+  if (app) return type === "sync" ? syncQuietly() : remember(url, session);
   if (type === "marker") return markerSettings(url, message);
   if (type === "restore" && !popup) {
     if (!(await known(url))) return null;
-    const { lookup, started } = await connect();
+    const { lookup, forget } = await connect();
     // Leave out tracking values: the app only needs to know the page.
-    const items = await lookup(pageKey(url), true);
+    const items = await lookup(pageKey(url), { highlights: true });
     if (!items.length) {
-      await forget(url, started);
+      await forget(url);
       return null;
     }
     return {
@@ -230,10 +242,10 @@ async function handle(message, sender) {
     };
   }
   if (type === "prepare") {
-    const { rpc, lookup, started } = await connect();
+    const { rpc, lookup, remember } = await connect();
     const items = await lookup(url);
     const personal = items.find((item) => item.owned);
-    if (items.length) await remember(url, started);
+    if (items.length) await remember(url);
     const choices = personal ? [] : await rpc("collections.getAll");
     return {
       personal,
@@ -246,9 +258,9 @@ async function handle(message, sender) {
     };
   }
   if (type === "save" && popup) {
-    const { rpc, started } = await connect();
+    const { rpc, remember } = await connect();
     const link = await rpc("links.save", { url, title, collectionId }, true);
-    await remember(url, started);
+    await remember(url);
     return { id: link.id, archived: !!link.archivedAt };
   }
   if (!popup && ["discussions", "thread", "reply", "read"].includes(type)) {
@@ -261,31 +273,36 @@ async function handle(message, sender) {
         { commentIds: message.commentIds.slice(0, 500) },
         true,
       );
-    const items = await lookup(pageKey(url));
     if (type === "discussions") {
+      const items = await lookup(pageKey(url));
       const lists = await Promise.all(
         items.map(async (item) => {
           const notes = await rpc("comment.getByLinkId", { linkId: item.id });
-          return conversations(notes).map(({ root, replies }) => ({
-            id: root.id,
-            linkId: item.id,
-            quote: root.quote,
-            text: root.text,
-            note: !root.quote && !root.rangeSelector,
-            author: { name: root.author.name },
-            owner: item.owned ? null : item.owner,
-            comments: [root, ...replies].filter((n) => n.text).length,
-            unread: [root, ...replies].filter((n) => item.unread.includes(n.id))
-              .length,
-          }));
+          return conversations(notes).map((group) => {
+            const { root } = group;
+            const { comments, unread } = contents(group, item);
+            return {
+              id: root.id,
+              linkId: item.id,
+              quote: root.quote,
+              text: root.text,
+              note: !root.quote && !root.rangeSelector,
+              author: { name: root.author.name },
+              owner: item.owned ? null : item.owner,
+              comments: comments.length,
+              unread: unread.length,
+            };
+          });
         }),
       );
       return lists.flat();
     }
     const { linkId, focus, text } = message;
-    const item = items.find((item) => item.id === linkId);
+    const [[item], notes] = await Promise.all([
+      lookup(pageKey(url), { linkId }),
+      rpc("comment.getByLinkId", { linkId }),
+    ]);
     if (!item) throw new Error("changed");
-    const notes = await rpc("comment.getByLinkId", { linkId });
     const group = conversations(notes).find((g) => g.root.id === focus);
     if (!group) throw new Error("changed");
     if (type === "reply") {
@@ -301,17 +318,15 @@ async function handle(message, sender) {
       );
       return { id: linkId, focus: reply.id };
     }
-    const thread = [group.root, ...group.replies];
+    const { comments, unread } = contents(group, item);
     return {
-      comments: thread
-        .filter((n) => n.text)
-        .map((n) => ({
-          id: n.id,
-          text: n.text,
-          name: n.author.name,
-          parentId: n.parentId,
-        })),
-      unread: thread.map((n) => n.id).filter((id) => item.unread.includes(id)),
+      comments: comments.map((n) => ({
+        id: n.id,
+        text: n.text,
+        name: n.author.name,
+        parentId: n.parentId,
+      })),
+      unread,
       canComment: item.canComment,
       audience: item.audience,
       shared: item.shared,
@@ -319,12 +334,12 @@ async function handle(message, sender) {
   }
   if (type === "highlight" && !popup) {
     const { quote, text, range, linkId } = message;
-    const { rpc, lookup, started } = await connect();
+    const { rpc, lookup, remember } = await connect();
     // New pages use create so a concurrent save to a shared collection
     // cannot silently change the audience of a private draft.
     let link;
     if (linkId) {
-      link = (await lookup(url)).find((item) => item.id === linkId);
+      [link] = await lookup(url, { linkId });
       if (!link?.canComment || link.shared !== message.shared)
         throw new Error("changed");
     } else {
@@ -343,7 +358,7 @@ async function handle(message, sender) {
       },
       true,
     );
-    await remember(url, started);
+    await remember(url);
     return { id: link.id, focus: note.id, author: note.author };
   }
   throw new Error("action");

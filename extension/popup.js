@@ -1,4 +1,4 @@
-import { article, library, fillChoices, request } from "./src/client";
+import { article, library, fillChoices, plural, request } from "./src/client";
 import { productName } from "../src/lib/brand";
 
 const $ = (id) => document.querySelector(id);
@@ -87,8 +87,7 @@ async function init() {
     info.textContent =
       (item.canComment ? "Can comment" : "View only") +
       " · " +
-      item.commentCount +
-      (item.commentCount === 1 ? " comment" : " comments");
+      plural(item.commentCount, "comment");
     open.append(info);
     section.append(open);
     section.hidden = false;

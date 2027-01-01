@@ -20,6 +20,7 @@ type Clipper = {
   press: (label: string) => Promise<void>;
   popupURL: string;
   labels: () => Promise<string[]>;
+  text: () => Promise<string>;
 };
 
 type Recorder = {
@@ -42,6 +43,10 @@ declare const chrome: {
 const isArticle = (address: URL) =>
   ["127.0.0.1", "other.test"].includes(address.hostname) && !address.port;
 const MARKER = "Open discussions on this page";
+const invite = (db: PrismaClient, linkId: string, inviteeEmail: string) =>
+  db.linkInvitation.create({
+    data: { linkId, inviteeEmail, role: "COMMENT", acceptedAt: new Date() },
+  });
 
 const test = base.extend<{ clipper: Clipper }>({
   clipper: async ({ baseURL }, provide, info) => {
@@ -162,6 +167,7 @@ const test = base.extend<{ clipper: Clipper }>({
         press,
         popupURL,
         labels,
+        text: async () => (await labels()).join(),
       });
     } finally {
       await context.close();
@@ -264,14 +270,7 @@ test("a reply on the original page reaches an invited reader in the web app", as
     where: { url, ownerId },
     select: { id: true },
   });
-  await db.linkInvitation.create({
-    data: {
-      linkId: link.id,
-      inviteeEmail: guest.email,
-      role: "COMMENT",
-      acceptedAt: new Date(),
-    },
-  });
+  await invite(db, link.id, guest.email);
   const subscribed = await liveUpdates(guest.page.context());
   await guest.page.goto("/dashboard/" + link.id);
   await subscribed("private-user-" + guest.id);
@@ -340,14 +339,7 @@ async function share(
   const link = await db.link.create({
     data: { url: address, ownerId: owner.id },
   });
-  const grant = await db.linkInvitation.create({
-    data: {
-      linkId: link.id,
-      inviteeEmail: reader.email,
-      role: "COMMENT",
-      acceptedAt: new Date(),
-    },
-  });
+  const grant = await invite(db, link.id, reader.email);
   const add = async (text: string, parentId?: string) => {
     const comment = await db.comment.create({
       data: {
@@ -379,7 +371,7 @@ test("a reader who arrives from elsewhere finds and reads the discussions", asyn
   db,
 }) => {
   test.setTimeout(75_000);
-  const { article, labels, sync, calls } = clipper;
+  const { article, labels, sync, calls, text } = clipper;
   const reader = await signIn(article.context(), db);
   const { comments, add } = await share(db, reader, ["First", "Second"]);
   const [first, second] = comments;
@@ -396,7 +388,7 @@ test("a reader who arrives from elsewhere finds and reads the discussions", asyn
   await article.keyboard.press("Tab");
   await article.keyboard.press("Enter");
   await expect.poll(labels).toContain("Discussions on this page");
-  await expect.poll(async () => (await labels()).join()).toContain("Carol");
+  await expect.poll(text).toContain("Carol");
   await article.keyboard.press("Tab");
   await article.keyboard.press("Enter");
   await expect.poll(labels).toContain("Reply to this highlight");
@@ -428,7 +420,7 @@ test("unrelated pages never reach the app, also inside a single-page app", async
   clipper,
   db,
 }) => {
-  const { article, labels, sync, pages, calls, worker } = clipper;
+  const { article, labels, sync, pages, calls, worker, text } = clipper;
   const reader = await signIn(article.context(), db);
   await share(db, reader, ["Hello"]);
   await sync();
@@ -465,7 +457,7 @@ test("unrelated pages never reach the app, also inside a single-page app", async
   await expect.poll(labels).toContain("1 comment, 1 unread. " + MARKER);
   expect((await calls()).map((c) => c.name)).toEqual(["links.forPage"]);
   await article.evaluate(() => history.pushState(null, "", "/article?id=2"));
-  await expect.poll(async () => (await labels()).join()).not.toContain(MARKER);
+  await expect.poll(text).not.toContain(MARKER);
   await article.goBack();
   await expect.poll(labels).toContain("1 comment, 1 unread. " + MARKER);
 });
@@ -474,8 +466,7 @@ test("the 15-minute sync updates an open page after sharing and revoking", async
   clipper,
   db,
 }) => {
-  const { article, labels, sync, pages, press, worker } = clipper;
-  const text = async () => (await labels()).join();
+  const { article, sync, pages, press, worker, text } = clipper;
   const alarm = await worker.evaluate(() => chrome.alarms.get("sync"));
   expect(alarm?.periodInMinutes).toBe(15);
   const reader = await signIn(article.context(), db);
@@ -507,9 +498,8 @@ test("signing out or switching accounts ends the previous reader's work", async 
   clipper,
   db,
 }) => {
-  const { article, labels, sync, pages, press, worker, calls } = clipper;
+  const { article, labels, sync, pages, press, worker, calls, text } = clipper;
   const context = article.context();
-  const text = async () => (await labels()).join();
   const openApp = async () => {
     const app = await context.newPage();
     await app.goto(process.env.NEXTAUTH_URL!);
@@ -544,14 +534,7 @@ test("signing out or switching accounts ends the previous reader's work", async 
     )
     .toBe(true);
   const bob = await signIn(context, db, "Bob");
-  await db.linkInvitation.create({
-    data: {
-      linkId: link.id,
-      inviteeEmail: bob.email,
-      role: "COMMENT",
-      acceptedAt: new Date(),
-    },
-  });
+  await invite(db, link.id, bob.email);
   await openApp();
   await expect.poll(text).toContain("Your HighlightClub account changed.");
   expect(await text()).not.toContain("Reply to this highlight");
@@ -565,14 +548,7 @@ test("signing out or switching accounts ends the previous reader's work", async 
   // Carol signs in without any app page loading. The server refuses the reply.
   await startReply();
   const dana = await signIn(context, db, "Dana");
-  await db.linkInvitation.create({
-    data: {
-      linkId: link.id,
-      inviteeEmail: dana.email,
-      role: "COMMENT",
-      acceptedAt: new Date(),
-    },
-  });
+  await invite(db, link.id, dana.email);
   await article.keyboard.press("Tab");
   await article.keyboard.press("Enter");
   await expect.poll(text).not.toContain("Reply to this highlight");
@@ -674,7 +650,7 @@ test("the marker can be hidden on one site or everywhere", async ({
   db,
 }) => {
   test.setTimeout(60_000);
-  const { article, labels, sync, press, popupURL } = clipper;
+  const { article, sync, press, popupURL, text } = clipper;
   const reader = await signIn(article.context(), db);
   const sites = ["http://127.0.0.1/", "http://other.test/"] as const;
   for (const site of sites) await share(db, reader, ["Hello"], site);
@@ -689,7 +665,7 @@ test("the marker can be hidden on one site or everywhere", async ({
         ),
       )
       .toBe(1);
-    return (await labels()).join().includes(MARKER);
+    return (await text()).includes(MARKER);
   };
   const [one, two] = sites;
   // The quote must be unambiguous to be marked without a saved range.
@@ -704,7 +680,7 @@ test("the marker can be hidden on one site or everywhere", async ({
   expect(await visible(one)).toBe(true);
   await press(MARKER);
   await press("Hide on this site");
-  await expect.poll(async () => (await labels()).join()).not.toContain(MARKER);
+  await expect.poll(text).not.toContain(MARKER);
   expect(await visible(one)).toBe(false);
   expect(await visible(two)).toBe(true);
 
@@ -716,17 +692,17 @@ test("the marker can be hidden on one site or everywhere", async ({
   const here = popup.getByLabel("Show on 127.0.0.1");
   await expect(here).not.toBeChecked();
   await here.check();
-  await expect.poll(async () => (await labels()).join()).toContain(MARKER);
+  await expect.poll(text).toContain(MARKER);
 
   expect(await visible(two)).toBe(true);
   await press(MARKER);
   await press("Hide on all sites");
-  await expect.poll(async () => (await labels()).join()).not.toContain(MARKER);
+  await expect.poll(text).not.toContain(MARKER);
   expect(await visible(two)).toBe(false);
   expect(await visible(one)).toBe(false);
   await article.bringToFront();
   await popup.reload();
   await popup.getByLabel("Show on all sites").check();
-  await expect.poll(async () => (await labels()).join()).toContain(MARKER);
+  await expect.poll(text).toContain(MARKER);
   expect(await visible(one)).toBe(true);
 });

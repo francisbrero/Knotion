@@ -19,6 +19,8 @@ export async function request(message) {
     error: `Couldn’t reach ${productName}. Check your connection and try again.`,
   };
 }
+export const plural = (count, noun) =>
+  count + " " + noun + (count === 1 ? "" : "s");
 export const library = API_BASE_URL + "/dashboard";
 export function article({ id, focus }) {
   return (

@@ -1,6 +1,6 @@
 import { productName } from "../../src/lib/brand";
 import { pageKey } from "../../src/lib/page";
-import { article, fillChoices, library, request } from "./client";
+import { article, fillChoices, library, plural, request } from "./client";
 import { createMarker, type Place } from "./marker";
 import { rangeFinder, serialize } from "./range";
 import styles from "./clipper.css";
@@ -40,7 +40,8 @@ const marks = new Map<Range, SavedMark>();
 // Panels and marks belong to a page, whatever section the reader jumps to.
 const currentPage = () => pageKey(location.href);
 let url = currentPage();
-// Links whose discussions the open panel shows, and whether it is the list.
+// Links whose discussions the open panel shows, unless it is the highlight
+// editor, and whether that panel is the list.
 let viewing: string[] | undefined;
 let listing = false;
 let fromMarker = false;
@@ -96,7 +97,8 @@ function paint() {
   if ("highlights" in CSS)
     CSS.highlights.set("knotion-passages", new Highlight(...marks.keys()));
 }
-const marker = createMarker(box, document.createElement("button"), {
+const marker = createMarker(box, root, {
+  mount,
   open: () => void openList(),
   move: (place) => void request({ type: "marker", url: location.href, place }),
 });
@@ -325,14 +327,11 @@ type Thread = {
 };
 type Draft = { text: string; startedPrivate: boolean; parentId?: string };
 
-function plural(count: number, noun: string) {
-  return count + " " + noun + (count === 1 ? "" : "s");
-}
-
 async function openList() {
   const source = url;
   const container = openPanel("Discussions on this page");
   fromMarker = listing = true;
+  viewing = [];
   const body = element("div", container, "", "discussions");
   const heading = element("h2", body, "Discussions on this page");
   heading.tabIndex = -1;
@@ -709,7 +708,7 @@ async function restorePage() {
   const lost = viewing?.some((id) => !found?.links.includes(id));
   if (!found) {
     clearPage();
-    if (viewing || listing) dismiss();
+    if (viewing) dismiss();
     return;
   }
   marks.clear();
@@ -723,7 +722,7 @@ async function restorePage() {
   if (found.settings.everywhere || found.settings.site) marker.remove();
   else {
     mount();
-    marker.show(root, found, found.settings.place);
+    marker.show(found, found.settings.place);
   }
   if (lost) {
     if (listing) void openList();
@@ -843,9 +842,7 @@ if (location.origin === API_BASE_URL) {
     }
     hint?.remove();
   });
-  window.addEventListener("popstate", pageChanged);
-  window.addEventListener("hashchange", pageChanged);
-  window.navigation?.addEventListener("navigatesuccess", pageChanged);
-  window.navigation?.addEventListener("currententrychange", pageChanged);
+  // Links, back and forward, and the history API all change the entry.
+  window.navigation.addEventListener("currententrychange", pageChanged);
   void restorePage();
 }

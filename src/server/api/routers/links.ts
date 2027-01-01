@@ -1,5 +1,4 @@
 import type { Prisma } from "@prisma/client";
-import type { Session } from "next-auth";
 import { z } from "zod";
 import {
   protectedById,
@@ -15,6 +14,8 @@ import {
   linkFilter,
   linkSelect,
   pagination,
+  type Viewer,
+  writtenFilter,
 } from "../reading";
 import { audienceLabel, canComment, isShared } from "~/lib/article";
 import { fingerprint, pageKey } from "~/lib/page";
@@ -45,7 +46,6 @@ const fields = z.object({
   collectionId: z.string().nullable().optional(),
 });
 type Changes = z.infer<typeof fields>;
-type Viewer = Session["user"];
 
 // Browsers add a slash on a site's root even if the pasted address had none.
 // Paths, query strings and fragments remain distinct.
@@ -56,9 +56,13 @@ function samePage(value: string) {
   return { in: [...forms] };
 }
 
-async function accessiblePages(db: Prisma.TransactionClient, user: Viewer) {
+async function accessiblePages(
+  db: Prisma.TransactionClient,
+  user: Viewer,
+  id?: string,
+) {
   const links = await db.link.findMany({
-    where: accessible(user),
+    where: { id, ...accessible(user) },
     select: { id: true, url: true },
   });
   // One unreadable address must not hide every other page.
@@ -71,21 +75,23 @@ async function unreadComments(
   user: Viewer,
   linkIds: string[],
 ) {
-  const comments = await db.comment.findMany({
-    where: { linkId: { in: linkIds }, text: { not: "" } },
-    select: { id: true, linkId: true },
-  });
   const notices = await db.notification.findMany({
     where: {
       userId: user.id,
       isRead: false,
       type: { in: ["NEW_COMMENT", "COMMENT_REPLY"] },
-      entityId: { in: comments.map((c) => c.id) },
     },
     select: { entityId: true },
   });
-  const unread = new Set(notices.map((n) => n.entityId));
-  return comments.filter((c) => unread.has(c.id));
+  if (!notices.length) return [];
+  return db.comment.findMany({
+    where: {
+      id: { in: notices.map((n) => n.entityId) },
+      linkId: { in: linkIds },
+      ...writtenFilter,
+    },
+    select: { id: true, linkId: true },
+  });
 }
 
 async function organize(
@@ -200,30 +206,32 @@ export const linksRouter = createTRPCRouter({
   // The clipper must distinguish a personal save from each shared discussion
   // of the same URL. Never silently pick another reader's copy as a write target.
   // "variants" also matches addresses that differ only by tracking parameters
-  // or a section anchor. The exact address comes first.
+  // or a section anchor. The exact address comes first. "linkId" narrows the
+  // search to one link the clipper already knows.
   forPage: protectedProcedure
     .input(
       z.object({
         url: webUrl,
         highlights: z.boolean().optional(),
         variants: z.boolean().optional(),
+        linkId: z.string().min(1).optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
       const { user } = ctx;
       const exact = samePage(input.url);
       const key = pageKey(input.url);
-      const match = input.variants
-        ? {
-            id: {
-              in: (await accessiblePages(ctx.db, user))
-                .filter((link) => pageKey(link.url) === key)
-                .map((link) => link.id),
-            },
-          }
-        : { url: exact };
-      const items = await ctx.db.link.findMany({
-        where: { ...match, ...accessible(user) },
+      const ids = input.variants
+        ? (await accessiblePages(ctx.db, user, input.linkId))
+            .filter((link) => pageKey(link.url) === key)
+            .map((link) => link.id)
+        : undefined;
+      if (ids && !ids.length) return [];
+      const find = ctx.db.link.findMany({
+        where: {
+          ...(ids ? { id: { in: ids } } : { url: exact }),
+          ...accessible(user),
+        },
         select: {
           ...linkSelect(user),
           tags: false,
@@ -244,11 +252,10 @@ export const linksRouter = createTRPCRouter({
         },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       });
-      const unread = await unreadComments(
-        ctx.db,
-        user,
-        items.map((item) => item.id),
-      );
+      const [items, unread] = await Promise.all([
+        find,
+        ids ? unreadComments(ctx.db, user, ids) : [],
+      ]);
       const rank = (item: { url: string }) =>
         exact.in.includes(item.url) ? 0 : 1;
       items.sort((a, b) => rank(a) - rank(b));

@@ -1,3 +1,5 @@
+import { plural } from "./client";
+
 export type Place = { right: boolean; top: number };
 type Counts = { comments: number; unread: number };
 
@@ -31,9 +33,14 @@ const CONTROLS = [
 const isPageSized = (r: DOMRect) =>
   r.width > innerWidth / 2 && r.height > innerHeight / 2;
 
-function controls(scope: Document | ShadowRoot, found: DOMRect[] = []) {
+// On-screen controls within "reach" of the left or right edge.
+function controls(
+  scope: Document | ShadowRoot,
+  reach: number,
+  found: DOMRect[] = [],
+) {
   for (const el of scope.querySelectorAll("*")) {
-    if (el.shadowRoot) controls(el.shadowRoot, found);
+    if (el.shadowRoot) controls(el.shadowRoot, reach, found);
     if (!el.matches(CONTROLS)) continue;
     const near = [...el.getClientRects()].filter(
       (r) =>
@@ -41,6 +48,8 @@ function controls(scope: Document | ShadowRoot, found: DOMRect[] = []) {
         r.height > 0 &&
         r.bottom > 0 &&
         r.top < innerHeight &&
+        (r.left < reach ||
+          r.right > document.documentElement.clientWidth - reach) &&
         !isPageSized(r),
     );
     if (near.length && el.checkVisibility({ checkVisibilityCSS: true }))
@@ -52,9 +61,14 @@ function controls(scope: Document | ShadowRoot, found: DOMRect[] = []) {
 // A small button at the edge of the page that steps aside for page controls.
 export function createMarker(
   host: HTMLElement,
-  button: HTMLButtonElement,
-  actions: { open: () => void; move: (place: Place) => void },
+  root: ShadowRoot,
+  actions: {
+    mount: () => void;
+    open: () => void;
+    move: (place: Place) => void;
+  },
 ) {
+  const button = document.createElement("button");
   const icon = document.createElement("img");
   icon.alt = "";
   const count = document.createElement("span");
@@ -65,7 +79,8 @@ export function createMarker(
   button.title = "Drag or use the arrow keys to move";
   let place: Place = { right: true, top: 0.5 };
   let spot: { right: boolean; y: number } | undefined;
-  let drag: { x: number; y: number; moved: boolean } | undefined;
+  let drag: { x: number; y: number } | undefined;
+  // Set by a drag until the click that ends it.
   let moved = false;
 
   const range = () => Math.max(1, innerHeight - button.offsetHeight - 2 * EDGE);
@@ -75,9 +90,9 @@ export function createMarker(
       : EDGE;
 
   function finder() {
-    const taken = controls(document);
     const width = button.offsetWidth;
     const height = button.offsetHeight;
+    const taken = controls(document, EDGE + width + GAP);
     const isFree = (right: boolean, y: number) => {
       const x = left(right);
       if (
@@ -130,9 +145,8 @@ export function createMarker(
   }
   function settle(keep = true) {
     // Some apps replace the whole document body, or everything beside it.
-    if (button.parentNode && !host.isConnected)
-      document.documentElement.appendChild(host);
-    if (!button.isConnected || drag?.moved) return;
+    if (button.parentNode) actions.mount();
+    if (!button.isConnected || (drag && moved)) return;
     const find = finder();
     const current = keep && spot && find(spot.right, spot.y, [0]);
     const from = EDGE + place.top * range();
@@ -177,20 +191,18 @@ export function createMarker(
   button.onpointerdown = (e) => {
     if (e.button !== 0) return;
     moved = false;
-    drag = { x: e.clientX, y: e.clientY, moved: false };
+    drag = { x: e.clientX, y: e.clientY };
     button.setPointerCapture(e.pointerId);
   };
   button.onpointermove = (e) => {
     if (!drag) return;
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4)
-      drag.moved = true;
-    if (!drag.moved) return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) moved = true;
+    if (!moved) return;
     button.style.right = "auto";
     button.style.left = e.clientX - button.offsetWidth / 2 + "px";
     button.style.top = e.clientY - button.offsetHeight / 2 + "px";
   };
   button.onpointerup = (e) => {
-    moved = !!drag?.moved;
     drag = undefined;
     if (!moved) return;
     const y = e.clientY - button.offsetHeight / 2;
@@ -202,6 +214,7 @@ export function createMarker(
   };
   button.onpointercancel = () => {
     drag = undefined;
+    moved = false;
     settle(false);
   };
   button.onclick = () => {
@@ -211,14 +224,14 @@ export function createMarker(
   };
   button.onkeydown = (e) => {
     moved = false;
-    if (!spot || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!spot || !e.key.startsWith("Arrow")) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const find = finder();
     let next: typeof spot;
     if (e.key === "ArrowUp") next = find(spot.right, spot.y - 24, [-1]);
     else if (e.key === "ArrowDown") next = find(spot.right, spot.y + 24, [1]);
     else if (e.key === "ArrowLeft") next = find(false, spot.y);
-    else if (e.key === "ArrowRight") next = find(true, spot.y);
-    else return;
+    else next = find(true, spot.y);
     e.preventDefault();
     if (!next) return;
     put(next);
@@ -228,7 +241,7 @@ export function createMarker(
   return {
     remove,
     focus: () => button.focus({ preventScroll: true }),
-    show(parent: Node, { comments, unread }: Counts, saved?: Place) {
+    show({ comments, unread }: Counts, saved?: Place) {
       const keep =
         !saved || (saved.right === place.right && saved.top === place.top);
       if (saved) place = saved;
@@ -237,14 +250,14 @@ export function createMarker(
       badge.hidden = !unread;
       button.setAttribute(
         "aria-label",
-        `${comments} ${comments === 1 ? "comment" : "comments"}` +
+        plural(comments, "comment") +
           (unread ? `, ${unread} unread` : "") +
           ". Open discussions on this page",
       );
       if (!button.isConnected) {
         icon.src = chrome.runtime.getURL("icons/icon48.png");
         // First in the root, so panels open above it.
-        parent.insertBefore(button, parent.firstChild);
+        root.prepend(button);
         watch();
       }
       settle(keep);

@@ -32,6 +32,7 @@ model User {
     notifications Notification[]  @relation("UserNotifications")
     sentShares    Notification[]  @relation("DiscussionSender")
     tags          Tag[]           @relation("UserTags")
+    friendInvitations FriendInvitation[]
     createdAt     DateTime  @default(now())
     updatedAt     DateTime  @updatedAt
 }
@@ -215,6 +216,18 @@ model LinkInvitation {
     @@unique([linkId, inviteeEmail])
     @@index([inviteeEmail, acceptedAt])
     @@index([focusId])
+}
+
+// An invitation to the app itself. It grants nothing and has nothing to accept:
+// a row only stops a second email from the same reader to the same address.
+model FriendInvitation {
+    id           String   @id @default(cuid())
+    inviterId    String
+    inviter      User     @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+    inviteeEmail String
+    createdAt    DateTime @default(now())
+
+    @@unique([inviterId, inviteeEmail])
 }
 
 // Short-lived counters survive a revoke and re-invite. Keys contain a

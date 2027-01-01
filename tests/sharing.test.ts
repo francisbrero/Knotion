@@ -100,6 +100,18 @@ void test(
       where: { linkId, inviteeEmail: newcomer.email },
     });
     await owner.sharing.revoke({ id: offline.id });
+    // Without email there is nothing to send or to remember.
+    await assert.rejects(anonymous.sharing.inviteFriend(newcomer), {
+      code: "UNAUTHORIZED",
+    });
+    await assert.rejects(owner.sharing.inviteFriend(newcomer), {
+      code: "PRECONDITION_FAILED",
+    });
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.equal(
+      await db.friendInvitation.count({ where: { inviterId: author.id } }),
+      0,
+    );
     fetch.mock.restore();
     await assert.rejects(outside.sharing.invite(invite));
     await assert.rejects(owner.sharing.invite({ ...invite, linkId: other.id }));

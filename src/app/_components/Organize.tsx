@@ -330,7 +330,11 @@ function Access({ item, close }: { item: Item; close: () => void }) {
               {person.acceptedAt ? "Joined" : "Pending"} ·{" "}
               {person.role === "VIEW" ? "Can view" : "Can comment"}
             </small>
-            {!person.acceptedAt && <CopyInvitation id={person.id} />}
+            {!person.acceptedAt && (
+              <CopyInvitation
+                path={"/invite/" + encodeURIComponent(person.id)}
+              />
+            )}
           </span>
           {revoke === person.id ? (
             <button

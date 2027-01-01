@@ -43,6 +43,13 @@ export default function Support() {
         Google address and check Inbox. The owner can also copy the link from
         Share after inviting you.
       </p>
+      <h2>Invite a friend</h2>
+      <p>
+        Open your profile menu and choose <strong>Invite a friend</strong> to
+        email someone a link to join. They start with their own library, and
+        neither of you sees the other’s articles. We email only people who
+        haven’t joined yet, once for each reader who invites them.
+      </p>
       <h2>See discussions as you browse</h2>
       <p>
         With the Chrome extension, pages you saved or that were shared with you

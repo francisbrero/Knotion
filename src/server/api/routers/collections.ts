@@ -2,7 +2,7 @@ import { z } from "zod";
 import { notifyUsers } from "~/server/events";
 import { deliverInvitation } from "~/server/invitations";
 import { collectionReaders, readerIds } from "../audience";
-import { readerEmail } from "../reading";
+import { inviteeEmail, readerEmail } from "../reading";
 import {
   protectedById,
   createTRPCRouter,
@@ -150,7 +150,7 @@ export const collectionsRouter = createTRPCRouter({
     .input(
       z.object({
         collectionId: z.string(),
-        email: z.string().trim().email().max(254).toLowerCase(),
+        email: inviteeEmail,
         role: z.enum(["VIEW", "COMMENT"]),
       }),
     )

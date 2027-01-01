@@ -9,7 +9,7 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import type { Session } from "next-auth";
 
-export type Overlay = "save" | "search" | "account" | null;
+export type Overlay = "save" | "search" | "account" | "invite" | null;
 export type Reader = {
   user: Session["user"];
   open: (dialog: Overlay) => void;

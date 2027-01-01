@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
 import { test, expect, googleSignIn, signIn, liveUpdates } from "./fixtures";
 
 type Mail = {
@@ -46,6 +47,22 @@ async function invitationUrl(
     /PRIVATE|example\.org|e2e-resend/,
   );
   return expected;
+}
+
+// Without clipboard access, the copy button shows the link to copy by hand.
+async function blockClipboard(page: Page) {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("Blocked")) },
+    }),
+  );
+}
+
+async function openFriendDialog(page: Page) {
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Account and tools" }).click();
+  await page.getByRole("button", { name: "Invite a friend" }).click();
+  return page.getByRole("dialog", { name: "Invite a friend" });
 }
 
 test("a new reader follows an emailed highlight through Google sign-in and acceptance", async ({
@@ -241,6 +258,7 @@ test("a new reader's collection email opens the right invitation and can be revi
       },
     },
   });
+  await blockClipboard(page);
   await page.goto("/dashboard/collections");
   await page
     .getByRole("button", { name: "Manage access to PRIVATE book club" })
@@ -249,13 +267,12 @@ test("a new reader's collection email opens the right invitation and can be revi
   await dialog.getByLabel("Google email").fill(email);
   await dialog.getByLabel("Permission").selectOption("VIEW");
   await dialog.getByRole("button", { name: "Invite to collection" }).click();
-  await expect(
-    dialog.getByRole("button", { name: "Copy invitation link" }),
-  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Copy invitation link" }).click();
   const invite = await db.invitation.findFirstOrThrow({
     where: { collectionId: collection.id, inviteeEmail: email },
   });
   const url = await invitationUrl(db, baseURL, email, invite.id);
+  await expect(dialog.getByLabel("Invitation link")).toHaveValue(url);
   const reader = guest.page;
   await reader.context().clearCookies();
   await reader.goto(url);
@@ -336,4 +353,91 @@ test("existing readers get a live Inbox invitation and can share a specific comm
       .acceptedAt,
   ).not.toBeNull();
   expect(await mail(db, guest.email)).toHaveLength(0);
+});
+
+test("a friend joins from an email that shares nothing", async ({
+  page,
+  guest,
+  db,
+  baseURL,
+}) => {
+  const { id: ownerId } = await signIn(page.context(), db);
+  await db.link.create({
+    data: { ownerId, title: "PRIVATE", url: "https://example.org/private" },
+  });
+  const dialog = await openFriendDialog(page);
+  const code = randomUUID();
+  const email = code + "@example.test";
+  // Someone with an account gets the same answer, and no email.
+  for (const address of [guest.email, email]) {
+    await dialog.getByLabel("Google email").fill(address);
+    await expect(dialog.getByRole("status")).toBeEmpty();
+    await dialog.getByRole("button", { name: "Send invitation" }).click();
+    await expect(dialog.getByRole("status")).toHaveText(
+      "Invitation requested. We email friends who haven’t joined yet, once each.",
+    );
+  }
+  await expect.poll(async () => (await mail(db, email)).length).toBe(1);
+  expect(await mail(db, guest.email)).toHaveLength(0);
+  const [message] = await mail(db, email);
+  const { subject, text, html } = message!.payload;
+  expect(subject).toBe("Join me on HighlightClub");
+  expect(text).toContain("Alice invited you to join HighlightClub.");
+  const href = /href="([^"]+)"/.exec(html)?.[1];
+  expect(href).toBe(baseURL + "/");
+
+  const reader = guest.page;
+  await reader.context().clearCookies();
+  await reader.goto(href!);
+  await googleSignIn(reader, baseURL, code);
+  await expect(reader).toHaveURL("/dashboard");
+  await expect(reader.getByText("Your reading list is empty")).toBeVisible();
+  await reader.getByRole("button", { name: "Account and tools" }).click();
+  await expect(reader.getByRole("dialog").getByText(email)).toBeVisible();
+});
+
+test("without email delivery a reader copies the site link", async ({
+  page,
+  db,
+  baseURL,
+}) => {
+  await signIn(page.context(), db);
+  await blockClipboard(page);
+  await page.route(/sharing\.emailEnabled/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    expect(body).toContain("[[true]]");
+    await route.fulfill({
+      response,
+      body: body.replace("[[true]]", "[[false]]"),
+    });
+  });
+  const dialog = await openFriendDialog(page);
+  await expect(dialog.getByText("Email is off.")).toBeVisible();
+  await expect(dialog.getByLabel("Google email")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Copy invitation link" }).click();
+  await expect(dialog.getByLabel("Invitation link")).toHaveValue(baseURL + "/");
+});
+
+test("a reader whose dialog missed that email is off still gets the link", async ({
+  page,
+  db,
+}) => {
+  const { email } = await signIn(page.context(), db);
+  // The refusal of the reader's own address, turned into the one for no email.
+  await page.route(/sharing\.inviteFriend/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    expect(body).toContain("BAD_REQUEST");
+    await route.fulfill({
+      response,
+      body: body.replace("BAD_REQUEST", "PRECONDITION_FAILED"),
+    });
+  });
+  const dialog = await openFriendDialog(page);
+  await dialog.getByLabel("Google email").fill(email);
+  await dialog.getByRole("button", { name: "Send invitation" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Copy invitation link" }),
+  ).toBeVisible();
 });

@@ -2,9 +2,13 @@ import type { Prisma } from "@prisma/client";
 import type { Session } from "next-auth";
 import { z } from "zod";
 import { notifyUser, notifyUsers } from "~/server/events";
-import { deliverInvitation, inviteEmailEnabled } from "~/server/invitations";
+import {
+  deliverInvitation,
+  inviteEmailEnabled,
+  inviteFriend,
+} from "~/server/invitations";
 import { audienceIds, audienceSelect, readerIds } from "../audience";
-import { accessible, readerEmail } from "../reading";
+import { accessible, inviteeEmail, readerEmail } from "../reading";
 import { createTRPCRouter, fail, protectedProcedure } from "../trpc";
 
 const id = z.object({ id: z.string().min(1) });
@@ -111,7 +115,7 @@ export const sharingRouter = createTRPCRouter({
     .input(
       z.object({
         linkId: z.string().min(1),
-        email: z.string().trim().email().max(254).toLowerCase(),
+        email: inviteeEmail,
         role,
         message: z.string().trim().max(500).optional(),
         focusId: z.string().min(1).optional(),
@@ -157,6 +161,18 @@ export const sharingRouter = createTRPCRouter({
         owner: user,
         kind: focusId ? "discussion" : "article",
       });
+    }),
+
+  // An invitation to the app itself. Both refusals depend only on the caller
+  // and the configuration, never on whether the address has an account.
+  inviteFriend: protectedProcedure
+    .input(z.object({ email: inviteeEmail }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.email === readerEmail(ctx.user))
+        fail("BAD_REQUEST", "That’s your own address.");
+      if (!inviteEmailEnabled())
+        fail("PRECONDITION_FAILED", "Email is off. Copy the link instead.");
+      await inviteFriend(ctx, input.email, ctx.user);
     }),
 
   // This is an envelope only. The title, URL, highlights and comments aren't

@@ -107,9 +107,9 @@ export default function ChromeGuide() {
           </div>
           <h2>What can the extension see?</h2>
           <p>
-            It checks the current URL when you open it and remembers matching
-            pages locally to restore highlights. Selected text is sent when you
-            save. See <Link href="/privacy">Privacy</Link> for details or{" "}
+            It compares each page with a list kept in your browser and sends the
+            address to HighlightClub only when you open the extension or the
+            page is on that list. Selected text is sent when you save. See <Link href="/privacy">Privacy</Link> for details or{" "}
             <Link href="/support">get help</Link>.
           </p>
         </section>

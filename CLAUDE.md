@@ -83,12 +83,14 @@ Follow [the test setup](README.md#end-to-end-tests) for the PostgreSQL server to
 
 **Real-time (Pusher).** Each reader has one private channel, `private-user-{userId}` (`src/lib/channels.ts`), authorized by `/api/pusher/auth`. The server client is in `src/server/events.ts`. Events only tell the client to refetch and never carry content. Comment mutations write `Notification` rows in the transaction, then signal every current reader (`src/server/api/audience.ts`) after it commits. In the browser, `useInboxUpdates` (`src/lib/pusher.ts`) subscribes and invalidates queries, and refreshes every 15 seconds if the subscription is down.
 
-**Chrome extension** (`extension/`). It is built by `extension/build.js` and excluded from the root `tsconfig`. `extension/dist/` is committed, so rebuild it after you change extension sources, or the files they import from `src/lib` (`brand.ts`, `threads.ts`).
+**Chrome extension** (`extension/`). It is built by `extension/build.js` and excluded from the root `tsconfig`. `extension/dist/` is committed, so rebuild it after you change extension sources, or the files they import from `src/lib` (`brand.ts`, `page.ts`, `threads.ts`).
 - `build.js` sets `API_BASE_URL` and the manifest's host permissions at build time: `http://localhost:3000` by default, or the URL passed as an argument. Commit the localhost build.
 - `src/background.js` (service worker) makes every API call, using the web app's NextAuth cookie. `popup.js` and the content script message it through `src/client.js`.
-- `popup.js`: saves the page, optionally to a collection, and lists shared discussions on it.
+- `popup.js`: saves the page, optionally to a collection, lists shared discussions on it, and shows or hides the marker.
 - `src/contentScript.ts`: a shadow-DOM toolbar and discussion panel. It stores the selection as a serialized DOM range in `rangeSelector` plus the exact text in `quote`, and restores marks as native CSS highlights (`src/range.ts`).
-- The extension looks up highlights only on pages the reader has opted into (a URL fingerprint in local storage). Don't send every visited URL to the app.
+- Matching happens in the browser: the worker syncs `links.fingerprints` every 15 minutes (`chrome.alarms`) and on HighlightClub tab load or hide, and looks a page up only after a local match. Never send a visited URL, or any request caused by visiting an unrelated page, to the app. `src/lib/page.ts` defines which addresses are the same page, for the server and the extension.
+- Every worker operation goes through `connect()`, which binds it to the reader whose list is stored: requests carry `x-reader`, `protectedProcedure` rejects a mismatch, and late answers are dropped. `become()` is the only place that changes the reader.
+- `src/marker.ts`: the comment marker and how it avoids page controls.
 
 **Web UI.** App Router pages live in `src/app/`: `dashboard/` (library, `[linkId]` detail, add, highlights, tags, collections, and a bookmarklet that opens `/dashboard/add?url=…`), `inbox/`, `invite/[id]`, and the public `(info)/` pages (`/chrome`, `/privacy`, `/support`). Shared components are in `src/app/_components` and styles in `src/styles`. There is no `src/components/ui` at present; `components.json` still configures shadcn to add components there (new-york style). The `~/` alias maps to `src/`. With TanStack Query v5, mutations expose `isPending`, not `isLoading`.
 

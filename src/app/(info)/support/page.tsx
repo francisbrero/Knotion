@@ -43,6 +43,14 @@ export default function Support() {
         Google address and check Inbox. The owner can also copy the link from
         Share after inviting you.
       </p>
+      <h2>See discussions as you browse</h2>
+      <p>
+        With the Chrome extension, pages you saved or that were shared with you
+        show a small marker with the number of comments. Click it to read them.
+        Drag it or use the arrow keys to move it, and hide it on one site or
+        everywhere from its list. Click the extension in your toolbar to show it
+        again. New and removed shares can take up to 15 minutes to appear.
+      </p>
       <h2>Missing a highlight?</h2>
       <p>
         Open the article from HighlightClub with <strong>Read original</strong>{" "}

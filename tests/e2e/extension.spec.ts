@@ -554,12 +554,12 @@ test("the 15-minute sync updates an open page after sharing and revoking", async
   await press(MARKER);
   await expect.poll(text).toContain("Shared by Carol");
   // An open list also picks up what is added.
+  const mentions = async () => (await text()).split("Shared by Carol").length;
+  const before = await mentions();
   const more = await share(db, reader, ["Added later"]);
   await sync();
   await expect.poll(text).toContain("2 comments, 2 unread. " + MARKER);
-  await expect
-    .poll(async () => (await text()).split("Shared by Carol").length)
-    .toBeGreaterThan(2);
+  await expect.poll(mentions).toBeGreaterThan(before);
   await db.linkInvitation.delete({ where: { id: more.grant.id } });
   await db.linkInvitation.delete({ where: { id: again.grant.id } });
   await sync();

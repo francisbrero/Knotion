@@ -62,7 +62,7 @@ Pages are matched in your browser, so HighlightClub never learns about the other
 - The list is updated every 15 minutes while Chrome is open and online, when Chrome starts, and when you open or leave a HighlightClub tab. Visiting another site never triggers an update. Newly shared and revoked links therefore show up within 15 minutes, and a revoked page shows nothing even before that if you reload it.
 - Signing out empties the list. Signing in with a different account replaces it. Both close any open HighlightClub panel, including unsaved drafts.
 
-Two addresses count as the same page when they differ only by common tracking parameters (`utm_*`, `fbclid`, `gclid` and others in `src/lib/page.ts`) or by a section anchor such as `#comments`. Every other parameter, and app routes such as `#/inbox`, count as a different page.
+Two addresses count as the same page when they differ only by common tracking parameters (`utm_*`, `fbclid`, `gclid` and others in `src/lib/page.ts`) or by a section anchor such as `#comments`. Every other parameter, and app routes such as `#/inbox` or `#inbox/123`, count as a different page.
 
 Opening the original from HighlightClub, checking a saved page with the toolbar or editor, and saving a page or highlight add that page right away. The clipper does not cache passages or notes on disk. The marker's position and the sites where you hid it stay in this browser.
 

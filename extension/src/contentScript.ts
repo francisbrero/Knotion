@@ -265,9 +265,10 @@ async function openEditor(initial?: Range) {
       detach.disabled =
       select.disabled =
       destination.disabled =
-      invitee.disabled =
       consent.disabled =
         busy;
+    // A hidden field must not hold the form back with an unfinished address.
+    invitee.disabled = busy || invitation.hidden;
     save.textContent = busy ? copy.sending : copy.send;
     save.disabled =
       busy ||
@@ -393,6 +394,8 @@ async function openEditor(initial?: Range) {
       invitee: guest,
     });
     if (result.changed) {
+      // An app may have moved on to a page that is none of our business.
+      if (panel !== container || currentPage() !== source) return;
       await load();
       review.hidden = false;
       footer.scrollIntoView({ block: "nearest" });
@@ -627,8 +630,7 @@ async function openDiscussion(
   const update = () => {
     if (!current) return;
     const draft = drafts.get(mark.id);
-    const check =
-      current.shared && !!draft && draft.audience !== current.audience;
+    const check = !!draft && draft.audience !== current.audience;
     // Agreeing to one audience says nothing about the next.
     if (!check || asked !== current.audience) consent.checked = false;
     asked = current.audience;

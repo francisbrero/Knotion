@@ -13,17 +13,23 @@ const local =
     new URL(env.DATABASE_URL).hostname,
   );
 
-// Reads pass and writes wait, so both calls have looked for the page before
-// either can save it.
-async function together<T>(calls: () => Promise<T>[]) {
+// A new link refers to its owner, so it waits while that row is locked. Both
+// calls have then looked for the page before either can save it.
+async function together<T>(ownerId: string, calls: () => Promise<T>[]) {
   const pending = await db.$transaction(
     async (tx) => {
-      await tx.$executeRaw`LOCK TABLE "Link" IN SHARE MODE`;
+      await tx.$executeRaw`SELECT id FROM "User" WHERE id = ${ownerId} FOR UPDATE`;
       const running = Promise.allSettled(calls());
       for (let waiting = 0; waiting < 2; ) {
         await new Promise((resolve) => setTimeout(resolve, 20));
         const [row] = await tx.$queryRaw<{ count: number }[]>`
-          SELECT count(*)::int AS count FROM pg_locks WHERE NOT granted`;
+          WITH RECURSIVE held(pid) AS (
+            SELECT pg_backend_pid()
+            UNION
+            SELECT a.pid FROM pg_stat_activity a
+            JOIN held ON held.pid = ANY(pg_blocking_pids(a.pid))
+          )
+          SELECT count(*)::int - 1 AS count FROM held`;
         waiting = row?.count ?? 0;
       }
       return { running };
@@ -61,7 +67,7 @@ void test(
       page(path) + "?utm_source=mail#second",
     ];
 
-    const saves = await together(() =>
+    const saves = await together(user.id, () =>
       addresses("save").map((url) =>
         reader.links.save({ url, variants: true, privateOnly: true }),
       ),
@@ -72,7 +78,7 @@ void test(
     assert.deepEqual(others, []);
     assert.deepEqual(ids, [link.id, link.id]);
 
-    const created = await together(() =>
+    const created = await together(user.id, () =>
       addresses("create").map((url) =>
         reader.links.create({ url, variants: true }),
       ),
@@ -86,7 +92,8 @@ void test(
     assert.equal((await saved("create")).length, 1);
 
     // Other callers still keep addresses with different anchors apart.
-    for (const url of addresses("web")) await reader.links.save({ url });
+    for (const url of [page("web") + "#first", page("web") + "#second"])
+      await reader.links.save({ url });
     assert.equal((await saved("web")).length, 2);
 
     // A private draft never puts the page in a collection others can read.

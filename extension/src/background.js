@@ -134,6 +134,7 @@ async function connect(page) {
   }
   return {
     rpc,
+    check,
     lookup: (url, options) =>
       rpc("links.forPage", { url, variants: true, ...options }),
     remember: (url) => remember(url, started),
@@ -348,7 +349,7 @@ async function handle(message, sender) {
   // A new discussion, about the page or a passage on it.
   if (type === "comment" && !popup) {
     const { quote, text, range, linkId, invitee } = message;
-    const { rpc, lookup, remember } = await connect();
+    const { rpc, check, lookup, remember } = await connect();
     const privateOnly = !message.shared;
     let link;
     if (linkId) {
@@ -404,6 +405,8 @@ async function handle(message, sender) {
         () => true,
         () => false,
       ));
+    // Nothing of this reader's may come back after someone else signed in.
+    check();
     return { id: link.id, focus: note.id, author: note.author, invited };
   }
   throw new Error("action");

@@ -586,6 +586,10 @@ test("view-only readers can't reply, and a lost permission keeps the draft", asy
   await expect.poll(text).toContain("Shared by Carol · View only");
   expect(await text()).toContain("Invite someone by email");
   await article.keyboard.insertText("For Carol");
+  // An unfinished address, past the destination and the collection.
+  for (let i = 0; i < 3; i++) await article.keyboard.press("Tab");
+  await article.keyboard.insertText("someone");
+  await expect.poll(text).toContain("someone");
   // The newest copy comes first.
   await press("Shared by Carol");
   await expect.poll(text).toContain("Visible to everyone invited");
@@ -604,6 +608,10 @@ test("view-only readers can't reply, and a lost permission keeps the draft", asy
   await article.waitForTimeout(500);
   expect(await mine()).toEqual([]);
   await press(CHANGED);
+  // The unfinished address is back with its field, which now gets the focus.
+  await press("Send comment");
+  await article.keyboard.press("ControlOrMeta+a");
+  await article.keyboard.press("Backspace");
   await press("Send comment");
   await expect.poll(text).toContain("Comment sent");
   expect(await mine()).toEqual([
@@ -650,6 +658,64 @@ test("the same unsaved page discussed in two tabs is saved once, privately", asy
       comments: [{ text: "Second tab" }, { text: "First tab" }],
     },
   ]);
+});
+
+test("a late answer shows nothing after the page or the reader changed", async ({
+  clipper,
+  db,
+}) => {
+  const { article, press, text, worker, calls } = clipper;
+  const context = article.context();
+  const alice = await signIn(context, db);
+  const hold = (held?: string) =>
+    worker.evaluate((held) => {
+      const scope = globalThis as unknown as Recorder;
+      scope.held = held;
+      const resume = scope.release;
+      scope.release = undefined;
+      resume?.();
+    }, held);
+  const waiting = () =>
+    expect
+      .poll(() =>
+        worker.evaluate(() => !!(globalThis as unknown as Recorder).release),
+      )
+      .toBe(true);
+
+  // A refusal arrives once a single-page app shows an unrelated page.
+  await discuss(clipper, article);
+  await expect.poll(text).toContain("Only you");
+  await article.keyboard.insertText("About the article");
+  const link = await db.link.create({ data: { url, ownerId: alice.id } });
+  await invite(db, link.id, "someone@example.test");
+  await hold("comment.create");
+  await press("Send comment");
+  await waiting();
+  await article.evaluate(() => history.pushState(null, "", "/unrelated"));
+  await expect.poll(text).not.toContain("About the article");
+  await hold();
+  await article.waitForTimeout(700);
+  expect((await calls()).map((c) => c.url).join()).not.toContain("unrelated");
+
+  // Someone else signs in while the invitation is on its way.
+  await article.goBack();
+  await discuss(clipper, article);
+  await expect.poll(text).toContain("Visible to everyone invited");
+  await article.keyboard.insertText("From Alice");
+  await article.keyboard.press("Tab");
+  await article.keyboard.insertText("friend@example.test");
+  await hold("sharing.invite");
+  await press("Send comment");
+  await waiting();
+  await signIn(context, db, "Bob");
+  const app = await context.newPage();
+  await app.goto(process.env.NEXTAUTH_URL!);
+  await app.close();
+  await article.bringToFront();
+  await expect.poll(text).toContain("Your HighlightClub account changed.");
+  await hold();
+  await article.waitForTimeout(700);
+  expect(await text()).not.toContain("Comment sent");
 });
 
 test("a draft for a collection doesn't move a copy saved in the meantime", async ({
@@ -727,10 +793,13 @@ test("a collection shared during a draft gets neither the page nor the comment",
   await article.keyboard.insertText("My reply");
   const replies = () =>
     db.comment.count({ where: { authorId: ownerId, text: "My reply" } });
-  for (const name of ["Reading circle", "Late readers"]) {
-    await change({ name });
+  for (const [next, shown] of [
+    [{ name: "Reading circle" }, "Shared with Reading circle"],
+    [{ visibility: "PRIVATE" }, "Only you"],
+  ] as const) {
+    await change(next);
     await press("Send reply");
-    await expect.poll(text).toContain("Shared with " + name);
+    await expect.poll(text).toContain(shown);
     expect(await text()).toContain(CHANGED);
     await press("Send reply");
     await article.waitForTimeout(500);

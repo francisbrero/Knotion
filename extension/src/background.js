@@ -194,6 +194,10 @@ async function markerSettings(url, { place, hide } = {}) {
 const shared = (collection) =>
   collection.visibility === "SHARED" || collection._count.invitations > 0;
 
+// What the reader saw about who can read a draft no longer holds.
+const audienceMoved = (item, seen) =>
+  item.shared !== seen.shared || item.audience !== seen.audience;
+
 const unreadIn = (item) => item.unread.filter((c) => c.counts);
 const notesIn = ({ root, replies }) => [root, ...replies];
 const written = (group) => notesIn(group).filter((n) => n.text);
@@ -259,6 +263,7 @@ async function handle(message, sender) {
     return {
       personal,
       discussions: items.filter((item) => !item.owned),
+      comments: items.reduce((sum, item) => sum + item.commentCount, 0),
       choices: choices.map((c) => ({
         id: c.id,
         name: c.name,
@@ -315,7 +320,7 @@ async function handle(message, sender) {
     const group = conversations(notes).find((g) => g.root.id === focus);
     if (!group) throw new Error("changed");
     if (type === "reply") {
-      if (!item.canComment || item.shared !== message.shared)
+      if (!item.canComment || audienceMoved(item, message))
         throw new Error("changed");
       const parentId = message.parentId ?? focus;
       if (parentId !== focus && !group.replies.some((n) => n.id === parentId))
@@ -341,34 +346,68 @@ async function handle(message, sender) {
       shared: item.shared,
     };
   }
-  if (type === "highlight" && !popup) {
-    const { quote, text, range, linkId } = message;
+  // A new discussion, about the page or a passage on it.
+  if (type === "comment" && !popup) {
+    const { quote, text, range, linkId, invitee, collection } = message;
     const { rpc, lookup, remember } = await connect();
-    // New pages use create so a concurrent save to a shared collection
-    // cannot silently change the audience of a private draft.
+    const privateOnly = !message.shared;
     let link;
     if (linkId) {
       [link] = await lookup(url, { linkId });
-      if (!link?.canComment || link.shared !== message.shared)
+      if (!link?.canComment || audienceMoved(link, message))
         throw new Error("changed");
     } else {
-      link = await rpc("links.create", { url, title, collectionId }, true);
+      if (collection?.shared) {
+        const now = (await rpc("collections.getAll")).find(
+          (c) => c.id === collection.id,
+        );
+        if (!now || !shared(now) || now.name !== collection.name)
+          throw new Error("changed");
+      }
+      // A draft without a collection can join a copy saved in the meantime:
+      // privateOnly refuses it below if others can read that copy. Otherwise
+      // create refuses an existing copy, which may not be in the collection.
+      link = await rpc(
+        collection ? "links.create" : "links.save",
+        {
+          url,
+          title,
+          collectionId: collection?.id,
+          privateOnly,
+          variants: true,
+        },
+        true,
+      );
     }
     const note = await rpc(
       "comment.create",
       {
         linkId: link.id,
-        privateOnly: !message.shared,
-        quote,
+        privateOnly,
         text,
-        rangeStart: range.startOffset,
-        rangeEnd: range.endOffset,
-        rangeSelector: JSON.stringify(range),
+        ...(range && {
+          quote,
+          rangeStart: range.startOffset,
+          rangeEnd: range.endOffset,
+          rangeSelector: JSON.stringify(range),
+        }),
       },
       true,
     );
     await remember(url);
-    return { id: link.id, focus: note.id, author: note.author };
+    // The comment stands whatever happens to the invitation. A lost answer
+    // doesn't tell whether it was sent.
+    const invited =
+      !!invitee &&
+      (await rpc(
+        "sharing.invite",
+        { linkId: link.id, email: invitee, role: "COMMENT", focusId: note.id },
+        true,
+      ).then(
+        () => true,
+        () => false,
+      ));
+    return { id: link.id, focus: note.id, author: note.author, invited };
   }
   throw new Error("action");
 }

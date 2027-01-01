@@ -42,6 +42,9 @@ Run `pnpm extension:package` at the repository root with the `zip` utility insta
 
 - Click the toolbar icon, optionally choose a collection, and click **Save link**. If the page is already saved, open it in HighlightClub to edit its collections or restore it from the archive.
 - Select text on an HTTP or HTTPS page and click **Highlight**. If someone shared the page with you, choose **My library** or their copy. Your library is selected first. Check the audience, optionally add a note and click **Save highlight**. A new personal copy is added to the library automatically.
+- Click the toolbar icon and choose **Discuss this page** to comment on the page as a whole. Sending the first comment saves the page to your library, only for you unless you choose a shared collection. Select a phrase while you write to attach it, or **Remove passage** to comment on the page again. On a page with comments the button opens the list of discussions, where **Discuss this page** starts a new one.
+- When you comment in your own library, you can enter an email address to invite someone. The invitation is sent after your comment and lets them read and comment on everything on that page once they accept. Use **Share** in HighlightClub for view-only access.
+- If who can read a draft changes while you write, it stays open and asks you to confirm before sending.
 - After accepting an invitation in HighlightClub, shared marks appear on the article however you reach it. If they don’t show yet, use **Read original** or open the extension toolbar there. Hover to preview a note. Click the mark to see its discussion and reply. When highlights overlap, choose the passage and reader in the panel. View-only discussions have no reply field.
 - Use the reply box to discuss the passage, or click **Reply** next to a comment to answer that reader. The open panel refreshes every 15 seconds while the tab is visible. Click a reader’s name to open their comment in HighlightClub, where you can share it.
 
@@ -51,7 +54,7 @@ Chrome restricts extensions on internal browser pages and the Chrome Web Store. 
 
 ### Discussions as you browse
 
-On a page you saved, or that was shared with you, a small marker shows the number of comments and how many are unread. Click it, or focus it and press Enter, to list the page's discussions. Opening one marks its Inbox messages as read. Drag the marker or use the arrow keys to move it along either edge. It steps aside for links, buttons, fields and embedded widgets, and waits out of sight when both edges are full. Hide it on one site or everywhere from that list, and bring it back from the toolbar popup.
+On a page you saved, or that was shared with you, a small marker shows the number of comments and how many are unread. Click it, or focus it and press Enter, to list the page's discussions, about the page or a passage. Opening one marks its Inbox messages as read. Drag the marker or use the arrow keys to move it along either edge. It steps aside for links, buttons, fields and embedded widgets, and waits out of sight when both edges are full. Hide it on one site or everywhere from that list, and bring it back from the toolbar popup.
 
 ### The synced page list
 

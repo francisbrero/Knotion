@@ -299,10 +299,10 @@ async function handle(message, sender) {
       return lists.flat();
     }
     const { linkId, focus, text } = message;
-    const [[item], notes] = await Promise.all([
-      lookup(pageKey(url), { linkId }),
-      rpc("comment.getByLinkId", { linkId }),
-    ]);
+    // Comments first: one that arrives in between then counts as unread next
+    // time, instead of being shown without its Inbox message being cleared.
+    const notes = await rpc("comment.getByLinkId", { linkId });
+    const [item] = await lookup(pageKey(url), { linkId });
     if (!item) throw new Error("changed");
     const group = conversations(notes).find((g) => g.root.id === focus);
     if (!group) throw new Error("changed");

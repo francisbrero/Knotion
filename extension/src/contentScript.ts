@@ -41,9 +41,9 @@ const marks = new Map<Range, SavedMark>();
 const currentPage = () => pageKey(location.href);
 let url = currentPage();
 // Set while a list or thread is open, but not the highlight editor: the links a
-// thread depends on, and whether the panel is the list.
+// thread depends on, and how to bring an open list up to date.
 let viewing: string[] | undefined;
-let listing = false;
+let refreshList: (() => Promise<void>) | undefined;
 let fromMarker = false;
 let tool: HTMLElement | undefined;
 let panel: HTMLElement | undefined;
@@ -107,7 +107,8 @@ function dismiss() {
   window.clearInterval(refreshTimer);
   change = undefined;
   viewing = undefined;
-  listing = fromMarker = false;
+  refreshList = undefined;
+  fromMarker = false;
   panel?.remove();
   panel = undefined;
   tool?.remove();
@@ -330,7 +331,7 @@ type Draft = { text: string; startedPrivate: boolean; parentId?: string };
 async function openList() {
   const source = url;
   const container = openPanel("Discussions on this page");
-  fromMarker = listing = true;
+  fromMarker = true;
   viewing = [];
   const body = element("div", container, "", "discussions");
   const heading = element("h2", body, "Discussions on this page");
@@ -338,40 +339,7 @@ async function openList() {
   heading.focus({ preventScroll: true });
   const status = element("p", body, "Loading discussions…", "thread-status");
   status.setAttribute("role", "status");
-  const result = await request({ type: "discussions", url: location.href });
-  if (panel !== container || source !== currentPage()) return;
-  if (result.login || result.error) {
-    status.textContent =
-      result.error ?? `Sign in to ${productName} to view discussions.`;
-    return;
-  }
-  const threads: Discussion[] = result.data;
-  if (threads.length) status.remove();
-  else
-    status.textContent =
-      "No discussions yet. Select a passage on the page to start one.";
-  for (const thread of threads) {
-    const item = element("button", body, "", "thread-item");
-    const name = thread.author.name ?? "Reader";
-    if (thread.note) element("span", item, thread.text || "Page note");
-    else element("q", item, thread.quote ?? "Saved selection");
-    element(
-      "small",
-      item,
-      [
-        thread.note ? "Page note by " + name : name,
-        thread.owner && "Shared by " + thread.owner,
-        plural(thread.comments, "comment"),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    );
-    if (thread.unread) element("b", item, thread.unread + " unread");
-    item.onclick = () => {
-      void openDiscussion([thread]);
-      fromMarker = true;
-    };
-  }
+  const list = element("div", body);
   const footer = element("footer", body, "", "hide-marker");
   for (const [label, hide] of [
     ["Hide on this site", { site: true }],
@@ -389,6 +357,55 @@ async function openList() {
       toast("Marker hidden. Use the toolbar button to show it again.");
     };
   }
+
+  let shown: string | undefined;
+  let latest = 0;
+  refreshList = async () => {
+    const turn = ++latest;
+    const result = await request({ type: "discussions", url: location.href });
+    if (panel !== container || source !== currentPage() || turn !== latest)
+      return;
+    if (result.login || result.error) {
+      // Keep a list that is already there. Lost access closes it elsewhere.
+      if (shown === undefined)
+        status.textContent =
+          result.error ?? `Sign in to ${productName} to view discussions.`;
+      return;
+    }
+    const answer = JSON.stringify(result.data);
+    if (answer === shown) return;
+    shown = answer;
+    const threads: Discussion[] = result.data;
+    status.hidden = threads.length > 0;
+    status.textContent =
+      "No discussions yet. Select a passage on the page to start one.";
+    const focused = list.contains(root.activeElement);
+    list.replaceChildren();
+    for (const thread of threads) {
+      const item = element("button", list, "", "thread-item");
+      const name = thread.author.name ?? "Reader";
+      if (thread.note) element("span", item, thread.text || "Page note");
+      else element("q", item, thread.quote ?? "Saved selection");
+      element(
+        "small",
+        item,
+        [
+          thread.note ? "Page note by " + name : name,
+          thread.owner && "Shared by " + thread.owner,
+          plural(thread.comments, "comment"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+      if (thread.unread) element("b", item, thread.unread + " unread");
+      item.onclick = () => {
+        void openDiscussion([thread]);
+        fromMarker = true;
+      };
+    }
+    if (focused) heading.focus({ preventScroll: true });
+  };
+  await refreshList();
 }
 
 async function openDiscussion(
@@ -690,8 +707,6 @@ function selection(event: MouseEvent | KeyboardEvent) {
 }
 
 let generation = 0;
-// What the last lookup found, to tell whether an open list is out of date.
-let latest = "";
 function clearPage() {
   generation++;
   marks.clear();
@@ -707,10 +722,6 @@ async function restorePage() {
   // Keep what is shown if the app can't be reached. Having no data is an answer.
   if (result.error) return;
   const found: Restored | null | undefined = result.data;
-  const previous = latest;
-  latest = JSON.stringify(
-    found && [found.links, found.comments, found.unread, found.marks.length],
-  );
   if (!found) {
     clearPage();
     if (viewing) dismiss();
@@ -729,9 +740,8 @@ async function restorePage() {
     mount();
     marker.show(found, found.settings.place);
   }
-  if (listing) {
-    if (latest !== previous) void openList();
-  } else if (viewing?.some((id) => !found.links.includes(id))) dismiss();
+  if (refreshList) void refreshList();
+  else if (viewing?.some((id) => !found.links.includes(id))) dismiss();
 }
 function pageChanged() {
   if (currentPage() === url) return;

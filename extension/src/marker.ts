@@ -39,14 +39,10 @@ const isPageSized = (r: DOMRect) =>
 function controls(
   scope: Document | ShadowRoot,
   reach: number,
-  watch: (root: ShadowRoot) => void,
   found: DOMRect[] = [],
 ) {
   for (const el of scope.querySelectorAll("*")) {
-    if (el.shadowRoot) {
-      watch(el.shadowRoot);
-      controls(el.shadowRoot, reach, watch, found);
-    }
+    if (el.shadowRoot) controls(el.shadowRoot, reach, found);
     if (!el.matches(CONTROLS)) continue;
     const embed = el.matches(EMBEDS);
     // An overlay that lets clicks through has nothing to cover.
@@ -101,7 +97,7 @@ export function createMarker(
   function finder() {
     const width = button.offsetWidth;
     const height = button.offsetHeight;
-    const taken = controls(document, EDGE + width + GAP, observe);
+    const taken = controls(document, EDGE + width + GAP);
     const isFree = (right: boolean, y: number) => {
       const x = left(right);
       if (
@@ -176,17 +172,16 @@ export function createMarker(
   };
   const moving = later(150);
   const observer = new MutationObserver(later(1000));
-  // Changes inside a shadow root don't reach an observer outside it.
-  function observe(root: Node) {
-    observer.observe(root, {
+  let interval: number | undefined;
+  function watch() {
+    observer.observe(document.documentElement, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ["class", "style", "hidden", "open"],
     });
-  }
-  function watch() {
-    observe(document.documentElement);
+    // Nothing reports a change inside a shadow root, or a new one.
+    interval = window.setInterval(moving, 2500);
     window.addEventListener("scroll", moving, { capture: true, passive: true });
     window.addEventListener("resize", moving);
   }
@@ -194,6 +189,7 @@ export function createMarker(
     observer.disconnect();
     window.removeEventListener("scroll", moving, { capture: true });
     window.removeEventListener("resize", moving);
+    window.clearInterval(interval);
     window.clearTimeout(timer);
     timer = undefined;
     drag = undefined;

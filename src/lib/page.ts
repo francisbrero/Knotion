@@ -14,16 +14,20 @@ function isTracking(parameter: string) {
   return name.startsWith("utm_") || tracking.has(name);
 }
 
+const withoutTracking = (query: string) =>
+  query
+    .split("&")
+    .filter((parameter) => parameter && !isTracking(parameter))
+    .join("&");
+
 // The address that identifies a page. Section anchors are ignored, but some
 // apps keep their route in the fragment (#/inbox, #!inbox, #inbox/123).
 export function pageKey(value: string) {
   const url = new URL(value);
-  url.search = url.search
-    .slice(1)
-    .split("&")
-    .filter((parameter) => parameter && !isTracking(parameter))
-    .join("&");
-  if (!/^#!|\//.test(url.hash)) url.hash = "";
+  url.search = withoutTracking(url.search.slice(1));
+  const [route = "", ...query] = url.hash.split("?");
+  const kept = withoutTracking(query.join("?"));
+  url.hash = /^#!|\//.test(route) ? route + (kept && "?" + kept) : "";
   return url.href;
 }
 

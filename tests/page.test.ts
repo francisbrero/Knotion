@@ -37,6 +37,9 @@ void test("parameters, paths and app routes that select content do", async () =>
     pageKey("https://a.test/#in/1"),
     pageKey("https://a.test/#in/2"),
   );
+  const route = "https://a.test/#in/1";
+  assert.equal(pageKey(route + "?utm_source=mail"), pageKey(route));
+  assert.equal(pageKey(route + "?utm_source=mail&id=2"), route + "?id=2");
   assert.equal(
     pageKey("https://example.com/a?q=%20b+c&x"),
     "https://example.com/a?q=%20b+c&x",

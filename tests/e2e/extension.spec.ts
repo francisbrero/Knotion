@@ -28,6 +28,7 @@ type Recorder = {
   fetch: typeof fetch;
   calls: string[];
   held?: string;
+  delayed?: string;
   release?: () => void;
 };
 declare const chrome: {
@@ -88,7 +89,7 @@ const test = base.extend<{ clipper: Clipper }>({
         context.serviceWorkers()[0] ??
         (await context.waitForEvent("serviceworker"));
       const popupURL = new URL("popup.html", worker.url()).href;
-      // Record the worker's requests, and let a test hold an answer back.
+      // Record the worker's requests, and let a test hold back a request or its answer.
       await worker.evaluate(() => {
         const scope = globalThis as unknown as Recorder;
         const send = scope.fetch;
@@ -96,9 +97,13 @@ const test = base.extend<{ clipper: Clipper }>({
         scope.fetch = async (...args) => {
           const url = new Request(...args).url;
           scope.calls.push(url);
+          const wait = async (name?: string) => {
+            if (name && url.includes(name))
+              await new Promise<void>((resolve) => (scope.release = resolve));
+          };
+          await wait(scope.delayed);
           const response = await send(...args);
-          if (scope.held && url.includes(scope.held))
-            await new Promise<void>((resolve) => (scope.release = resolve));
+          await wait(scope.held);
           return response;
         };
       });
@@ -427,11 +432,17 @@ test("a page note opens, clears and takes a reply on the page", async ({
   db,
 }) => {
   test.setTimeout(75_000);
-  const { article, sync, press, text } = clipper;
+  const { article, sync, press, text, worker } = clipper;
   const reader = await signIn(article.context(), db);
   const { link, add } = await share(db, reader, []);
   const note = await add("A note on the whole page", undefined, null);
   const seen = await add("Already read", note.id);
+  // Inbox messages that aren't unread comments: a passage without a note, and
+  // a pointer to a comment that was read before.
+  const bare = await add("");
+  const pointer = await db.notification.create({
+    data: { userId: reader.id, entityId: seen.id, type: "DISCUSSION_SHARED" },
+  });
   const mark = (id: string, isRead: boolean) =>
     db.notification.update({ where: { id }, data: { isRead } });
   await mark(seen.notice, true);
@@ -455,12 +466,36 @@ test("a page note opens, clears and takes a reply on the page", async ({
   await transition("pageshow");
 
   await press(MARKER);
+  await press(quote);
+  await expect.poll(() => isRead(db, bare.notice)).toBe(true);
+  expect(await isRead(db, pointer.id)).toBe(false);
+  await article.keyboard.press("Escape");
+  await press(MARKER);
   await press("A note on the whole page");
   await expect.poll(text).toContain("Reply to this page note");
   await expect.poll(() => isRead(db, note.notice)).toBe(true);
+  expect(await isRead(db, pointer.id)).toBe(true);
   // Marking a comment unread that was read before the panel opened also lasts.
   await mark(seen.notice, false);
+  // This reply arrives while the panel is refreshing.
+  const gate = (delayed?: string) =>
+    worker.evaluate((delayed) => {
+      const scope = globalThis as unknown as Recorder;
+      scope.delayed = delayed;
+      if (!delayed) scope.release?.();
+    }, delayed);
+  await gate("comment.getByLinkId");
+  await expect
+    .poll(
+      () =>
+        worker.evaluate(() => !!(globalThis as unknown as Recorder).release),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  // Let a lookup sent alongside finish first.
+  await article.waitForTimeout(700);
   const later = await add("Later", note.id);
+  await gate();
   await expect
     .poll(() => isRead(db, later.notice), { timeout: 20_000 })
     .toBe(true);
@@ -566,6 +601,15 @@ test("the 15-minute sync updates an open page after sharing and revoking", async
   await expect.poll(text).toContain("0 comments. " + MARKER);
   await expect.poll(text).toContain("No discussions yet");
   expect(await text()).not.toContain("Shared by Carol");
+
+  // Shared and revoked between two syncs, so the marker never knew about it.
+  await article.keyboard.press("Escape");
+  const brief = await share(db, reader, ["Briefly shared"]);
+  await press(MARKER);
+  await expect.poll(text).toContain("Shared by Carol");
+  await db.linkInvitation.delete({ where: { id: brief.grant.id } });
+  await sync();
+  await expect.poll(text).not.toContain("Shared by Carol");
 });
 
 test("signing out or switching accounts ends the previous reader's work", async ({
@@ -710,9 +754,9 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
           el.style.cssText = style + ";cursor:pointer";
         else {
           const shadow = kind === "shadow" || kind === "late";
-          const root = shadow ? el.attachShadow({ mode: "open" }) : el;
-          // A widget that fills itself in after the marker has looked at it.
+          // A widget that builds itself after the marker has looked at it.
           if (kind === "late") await new Promise((r) => setTimeout(r, 1500));
+          const root = shadow ? el.attachShadow({ mode: "open" }) : el;
           root.innerHTML = `<button style="${style}"></button>`;
         }
         return { x: x!, y: y!, width: width!, height: height! };

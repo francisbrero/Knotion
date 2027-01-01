@@ -44,11 +44,13 @@ In [Google Auth Platform](https://console.cloud.google.com/auth/clients), add `h
 
 1. [Verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and create a sending key for that domain.
 2. Set `RESEND_API_KEY` and `INVITE_EMAIL_FROM=invites@club.spraiandprai.com` in Vercel’s production environment. The app adds `HighlightClub` as the sender name. Keep both variables server-side. Invitation links use the HTTPS origin in `NEXTAUTH_URL`.
-3. Redeploy to pick up the settings. Leave the key unset on previews and local machines unless deliberately testing delivery. Without a sender, the app still saves invitations in Inbox and offers a link to copy.
+3. Redeploy to pick up the settings. Leave the key unset on previews and local machines unless deliberately testing delivery. Without a sender, the app still saves invitations in Inbox and offers a link to copy. **Invite a friend** then offers the site link instead of an email field.
 
 New article, discussion and collection invitations automatically email addresses that have no HighlightClub account. The invited reader must sign in with that Google account and accept. Existing readers receive their invites in Inbox. Editing permissions, sharing within an existing group, reopening a link or enabling email later sends no mail.
 
-Delivery runs after the database commit. The app retries temporary failures twice using the same [Resend idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys). Mail is limited to 30 invitations per sender and five per recipient per UTC hour. Provider failures and limits leave the Inbox invitation intact. Use runtime logs and the Resend dashboard to check delivery. The sender sees the same confirmation for every address to keep account membership private.
+**Invite a friend** in the profile menu emails an address that has no account a link to the site, without sharing any content. Each reader can email an address once. An existing reader gets neither an email nor an Inbox message. If a limit stops the email or Resend refuses it, the reader can invite that address again. After a timeout, a 5xx or a 409 the email may have been sent, so a repeat sends nothing.
+
+Delivery runs after the database commit. The app retries temporary failures twice using the same [Resend idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys). Mail is limited to 30 invitations per sender and five per recipient per UTC hour, across all kinds of invitation. Every friend invitation counts toward the sender’s limit, even when no email is sent. Provider failures and limits leave the Inbox invitation intact. Use runtime logs and the Resend dashboard to check delivery. The sender sees the same confirmation for every address to keep account membership private.
 
 ### Production Deployment
 

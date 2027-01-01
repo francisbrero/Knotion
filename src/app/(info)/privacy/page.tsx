@@ -10,7 +10,7 @@ export default function Privacy() {
   return (
     <>
       <h1>Privacy policy</h1>
-      <p className="text-caption text-soft">Updated December 31, 2026</p>
+      <p className="text-caption text-soft">Updated January 1, 2027</p>
       <p>
         HighlightClub lets you save web pages and discuss passages with other
         readers. This policy covers the web app and the HighlightClub Chrome
@@ -81,6 +81,11 @@ export default function Privacy() {
         articles in it. An invited reader can see your invitation message before
         accepting. Copying a link alone does not grant access.
       </p>
+      <p>
+        Inviting a friend to HighlightClub shares none of your content. If they
+        are new, we keep their email address with your account so that we email
+        them only once for you.
+      </p>
 
       <h2>Service providers</h2>
       <p>
@@ -88,8 +93,9 @@ export default function Privacy() {
         handles sign-in. Pusher receives channel identifiers and update signals
         so the app can refresh, without the text of your comments. Resend
         delivers invitations to new readers using their email address, the
-        sender’s display name, the invitation type and a link. The email leaves
-        out the article, notes and personal message.
+        sender’s display name, the invitation type and a link. This includes
+        friends you invite without sharing an article. The email leaves out
+        articles, notes and personal messages.
       </p>
       <p>
         The extension connects to HighlightClub over HTTPS. Running and

@@ -15,6 +15,8 @@ HighlightClub was previously called Knotion. Your library and discussions carry 
 
 **What readers can see.** An invitation covers the whole article, including previous notes, highlights and replies. The owner’s private tags, other articles and private collections stay private. **Copy link** never grants access. Only the owner can invite new readers, change a direct invitation’s permission or remove it. The email leaves out article titles, URLs, excerpts, comments and personal messages. If email is off or missing, send the reader the copied link after inviting them.
 
+**Invite a friend without sharing anything.** Open the profile menu and choose **Invite a friend**. Someone who hasn’t joined gets one email from you with a link to sign in, and starts with their own empty library. Neither of you gains access to the other’s articles, collections or notes. The confirmation is the same for every address, and nothing is sent to someone who already has an account. If email is off, the dialog offers the site link to copy.
+
 **How permissions combine.** Viewers can read discussions. Commenters can also add highlights, write comments and send items to other participants. A reader with both article and collection access keeps any rights granted by either. Review **Collection access** in the Share dialog when removing a direct invitation.
 
 ## Walkthrough
@@ -55,7 +57,7 @@ Open [HighlightClub](https://club.spraiandprai.com) in your phone’s browser. E
 - **Inbox** at `/inbox` shows invitations, comments and replies. Desktop previews the first discussion without clearing its unread state. On mobile each conversation opens separately. Draft replies survive navigation within the tab until reload or sign-out.
 - **Sharing** is invitation-only. Invite readers to a single article or use **Manage access** on a shared collection to give them access to all its articles.
 
-Use the profile menu for collections, tags, the bookmarklet and keyboard shortcuts.
+Use the profile menu for collections, tags, inviting a friend, the bookmarklet and keyboard shortcuts.
 
 ## Development
 
@@ -109,7 +111,7 @@ GitHub Actions is disabled. Vercel deploys previews for pull requests and publis
 
 ### Database
 
-Production deployments apply Prisma migrations before building. For a preview, apply migrations to the preview database separately. The sharing migrations add `LinkInvitation`, a nullable notification sender and short-lived email counters. Existing collection invitations and discussions carry over. Update the web app before distributing the matching extension. See [deployment.md](deployment.md).
+Production deployments apply Prisma migrations before building. For a preview, apply migrations to the preview database separately. The sharing migrations add `LinkInvitation`, a nullable notification sender, short-lived email counters and `FriendInvitation`. Existing collection invitations and discussions carry over. Update the web app before distributing the matching extension. See [deployment.md](deployment.md).
 
 ## Coding agents
 

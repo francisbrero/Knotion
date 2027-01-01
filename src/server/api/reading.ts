@@ -34,6 +34,11 @@ export function accessible(user: Viewer, write = false): Prisma.LinkWhereInput {
   };
 }
 
+// A collection someone else can read, or has been invited to.
+export const sharedCollection = {
+  OR: [{ visibility: "SHARED" }, { invitations: { some: {} } }],
+} satisfies Prisma.CollectionWhereInput;
+
 // Inbox messages that point at a comment.
 export const discussionNotices = [
   "NEW_COMMENT",
@@ -157,10 +162,7 @@ export function linkFilter(
         // Guests already passed accessible. Owners also see pending shares.
         { ownerId: { not: user.id } },
         { invitations: { some: {} } },
-        inCollection({
-          ...own,
-          OR: [{ visibility: "SHARED" }, { invitations: { some: {} } }],
-        }),
+        inCollection({ ...own, ...sharedCollection }),
       ],
     });
   } else if (!highlights && input.scope !== "all") {

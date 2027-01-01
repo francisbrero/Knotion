@@ -15,6 +15,7 @@ import {
   linkFilter,
   linkSelect,
   pagination,
+  sharedCollection,
   type Viewer,
 } from "../reading";
 import { audienceLabel, canComment, isShared } from "~/lib/article";
@@ -45,7 +46,13 @@ const fields = z.object({
   // Also accept the single collection sent by earlier clippers.
   collectionId: z.string().nullable().optional(),
 });
-type Changes = z.infer<typeof fields>;
+// The clipper saves a page under any address it has (see forPage), and only
+// into a collection that is still private if the draft was written for that.
+const newLink = fields.extend({
+  variants: z.boolean().optional(),
+  privateOnly: z.boolean().optional(),
+});
+type Changes = z.infer<typeof newLink>;
 
 // Browsers add a slash on a site's root even if the pasted address had none.
 // Paths, query strings and fragments remain distinct.
@@ -56,17 +63,42 @@ function samePage(value: string) {
   return { in: [...forms] };
 }
 
-async function accessiblePages(
+async function pages(
   db: Prisma.TransactionClient,
-  user: Viewer,
-  id?: string,
+  where: Prisma.LinkWhereInput,
 ) {
   const links = await db.link.findMany({
-    where: { id, ...accessible(user) },
+    where,
     select: { id: true, url: true },
   });
   // One unreadable address must not hide every other page.
   return links.filter((link) => URL.canParse(link.url));
+}
+
+async function variantIds(
+  db: Prisma.TransactionClient,
+  where: Prisma.LinkWhereInput,
+  url: string,
+) {
+  const key = pageKey(url);
+  return (await pages(db, where))
+    .filter((link) => pageKey(link.url) === key)
+    .map((link) => link.id);
+}
+
+async function ownLink(
+  db: Prisma.TransactionClient,
+  ownerId: string,
+  { url, variants }: Changes,
+) {
+  const exact = await db.link.findFirst({
+    where: { ownerId, url: samePage(url) },
+  });
+  if (exact || !variants) return exact;
+  return db.link.findFirst({
+    where: { ownerId, id: { in: await variantIds(db, { ownerId }, url) } },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+  });
 }
 
 // Comments on these links that unread Inbox messages point at.
@@ -117,7 +149,11 @@ async function organize(
   if (ids) {
     const collectionIds = [...new Set(ids)];
     const count = await tx.collection.count({
-      where: { ownerId, id: { in: collectionIds } },
+      where: {
+        ownerId,
+        id: { in: collectionIds },
+        ...(input.privateOnly && { NOT: sharedCollection }),
+      },
     });
     if (count !== collectionIds.length)
       fail("NOT_FOUND", "A collection is no longer available.");
@@ -166,22 +202,28 @@ const articleById = protectedById.use(async ({ ctx, input, next }) => {
 });
 
 const addLink = (reuse: boolean) =>
-  protectedProcedure.input(fields).mutation(async ({ ctx, input }) => {
+  protectedProcedure.input(newLink).mutation(async ({ ctx, input }) => {
     const ownerId = ctx.user.id;
-    const existing = await ctx.db.link.findFirst({
-      where: { ownerId, url: samePage(input.url) },
-    });
-    if (existing) {
-      if (reuse) return existing;
-      fail(
-        "CONFLICT",
-        existing.archivedAt
-          ? "This link is in your archive. Restore it from Library."
-          : "You’ve already saved this link.",
-      );
-    }
+    const find = async (db: Prisma.TransactionClient) => {
+      const existing = await ownLink(db, ownerId, input);
+      if (existing && !reuse)
+        fail(
+          "CONFLICT",
+          existing.archivedAt
+            ? "This link is in your archive. Restore it from Library."
+            : "You’ve already saved this link.",
+        );
+      return existing;
+    };
+    const existing = await find(ctx.db);
+    if (existing) return existing;
     const meta = await metadataFor(input.url);
     const { saved, readers } = await ctx.db.$transaction(async (tx) => {
+      // The same page sent twice waits here, then finds the first save.
+      const lock = ownerId + " " + pageKey(input.url);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+      const existing = await find(tx);
+      if (existing) return { saved: existing, readers: [] };
       const link = await tx.link.create({
         data: {
           url: input.url,
@@ -227,11 +269,12 @@ export const linksRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const { user } = ctx;
       const exact = samePage(input.url);
-      const key = pageKey(input.url);
       const ids = input.variants
-        ? (await accessiblePages(ctx.db, user, input.linkId))
-            .filter((link) => pageKey(link.url) === key)
-            .map((link) => link.id)
+        ? await variantIds(
+            ctx.db,
+            { id: input.linkId, ...accessible(user) },
+            input.url,
+          )
         : undefined;
       if (ids && !ids.length) return [];
       const find = ctx.db.link.findMany({
@@ -284,9 +327,9 @@ export const linksRouter = createTRPCRouter({
   // The extension compares pages with this list in the browser, so it never
   // has to send the address of a page the reader can't already open here.
   fingerprints: protectedProcedure.query(async ({ ctx }) => {
-    const links = await accessiblePages(ctx.db, ctx.user);
-    const pages = await Promise.all(links.map((link) => fingerprint(link.url)));
-    return { reader: ctx.user.id, pages: [...new Set(pages)] };
+    const links = await pages(ctx.db, accessible(ctx.user));
+    const keys = await Promise.all(links.map((link) => fingerprint(link.url)));
+    return { reader: ctx.user.id, pages: [...new Set(keys)] };
   }),
   getByUrl: protectedProcedure
     .input(z.object({ url: webUrl, optional: z.boolean().optional() }))

@@ -22,6 +22,8 @@ async function together<T>(ownerId: string, calls: () => Promise<T>[]) {
       const running = Promise.allSettled(calls());
       for (let waiting = 0; waiting < 2; ) {
         await new Promise((resolve) => setTimeout(resolve, 20));
+        // Sessions are otherwise listed once per transaction.
+        await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
         const [row] = await tx.$queryRaw<{ count: number }[]>`
           WITH RECURSIVE held(pid) AS (
             SELECT pg_backend_pid()

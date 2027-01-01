@@ -81,8 +81,9 @@ async function view(page: Page): Promise<View> {
     const { nodes } = await cdp.send("Accessibility.getFullAXTree");
     const node = nodes.find(
       (n) =>
-        ["button", "checkbox", "radio"].includes(String(n.role?.value)) &&
-        String(n.name?.value ?? "").includes(label),
+        ["button", "checkbox", "radio", "textbox"].includes(
+          String(n.role?.value),
+        ) && String(n.name?.value ?? "").includes(label),
     );
     if (!node?.backendDOMNodeId) return;
     await cdp.send("DOM.scrollIntoViewIfNeeded", {
@@ -588,8 +589,8 @@ test("view-only readers can't reply, and a lost permission keeps the draft", asy
   await article.keyboard.insertText("For Carol");
   // An unfinished address, past the destination and the collection.
   for (let i = 0; i < 3; i++) await article.keyboard.press("Tab");
-  await article.keyboard.insertText("someone");
-  await expect.poll(text).toContain("someone");
+  await article.keyboard.insertText("unfinished");
+  await expect.poll(text).toContain("unfinished");
   // The newest copy comes first.
   await press("Shared by Carol");
   await expect.poll(text).toContain("Visible to everyone invited");
@@ -604,14 +605,16 @@ test("view-only readers can't reply, and a lost permission keeps the draft", asy
       where: { authorId: reader.id },
       select: { text: true, link: { select: { ownerId: true } } },
     });
+  // The address is back with its field. Without it only the consent is missing.
+  expect(await text()).toContain("unfinished");
+  await press("Invite someone by email");
+  await article.keyboard.press("ControlOrMeta+a");
+  await article.keyboard.press("Backspace");
+  await expect.poll(text).not.toContain("unfinished");
   await press("Send comment");
   await article.waitForTimeout(500);
   expect(await mine()).toEqual([]);
   await press(CHANGED);
-  // The unfinished address is back with its field, which now gets the focus.
-  await press("Send comment");
-  await article.keyboard.press("ControlOrMeta+a");
-  await article.keyboard.press("Backspace");
   await press("Send comment");
   await expect.poll(text).toContain("Comment sent");
   expect(await mine()).toEqual([
@@ -707,15 +710,32 @@ test("a late answer shows nothing after the page or the reader changed", async (
   await hold("sharing.invite");
   await press("Send comment");
   await waiting();
-  await signIn(context, db, "Bob");
-  const app = await context.newPage();
-  await app.goto(process.env.NEXTAUTH_URL!);
-  await app.close();
-  await article.bringToFront();
+  const openAs = async (name: string) => {
+    const reader = await signIn(context, db, name);
+    const app = await context.newPage();
+    await app.goto(process.env.NEXTAUTH_URL!);
+    await app.close();
+    await article.bringToFront();
+    return reader;
+  };
+  await openAs("Bob");
   await expect.poll(text).toContain("Your HighlightClub account changed.");
   await hold();
   await article.waitForTimeout(700);
   expect(await text()).not.toContain("Comment sent");
+
+  // Bob's own message, with the address he invited, goes with him.
+  await discuss(clipper, article);
+  await expect.poll(text).toContain("Only you");
+  await article.keyboard.insertText("From Bob");
+  await press("Invite someone by email");
+  await article.keyboard.insertText("bobs-friend@example.test");
+  await press("Send comment");
+  await expect.poll(text).toContain("bobs-friend@example.test invited");
+  await openAs("Dana");
+  await expect
+    .poll(text, { timeout: 1500 })
+    .not.toContain("bobs-friend@example.test");
 });
 
 test("a draft for a collection doesn't move a copy saved in the meantime", async ({
@@ -796,6 +816,8 @@ test("a collection shared during a draft gets neither the page nor the comment",
   for (const [next, shown] of [
     [{ name: "Reading circle" }, "Shared with Reading circle"],
     [{ visibility: "PRIVATE" }, "Only you"],
+    // Back to the readers it was first written for.
+    [{ name: "Film club", visibility: "SHARED" }, "Shared with Film club"],
   ] as const) {
     await change(next);
     await press("Send reply");

@@ -443,8 +443,14 @@ type Thread = {
   audience: string;
   unread: string[];
 };
-// The audience is the one shown when the reader started to write.
-type Draft = { text: string; audience: string; parentId?: string };
+// Once the audience shown with a draft has changed, it needs confirmation, also
+// if it changes back: the reader may have added something in between.
+type Draft = {
+  text: string;
+  audience: string;
+  moved?: boolean;
+  parentId?: string;
+};
 
 async function openList() {
   const source = url;
@@ -624,16 +630,18 @@ async function openDiscussion(
   const send = element("button", footer, "Send reply");
   send.disabled = label.hidden = footer.hidden = true;
   let current: Thread | undefined;
-  let asked = "";
   let parentId = drafts.get(mark.id)?.parentId;
   let sending = false;
   const update = () => {
     if (!current) return;
     const draft = drafts.get(mark.id);
-    const check = !!draft && draft.audience !== current.audience;
-    // Agreeing to one audience says nothing about the next.
-    if (!check || asked !== current.audience) consent.checked = false;
-    asked = current.audience;
+    if (draft && draft.audience !== current.audience) {
+      draft.audience = current.audience;
+      draft.moved = true;
+      consent.checked = false;
+    }
+    const check = !!draft?.moved;
+    if (!check) consent.checked = false;
     review.hidden = !check || !current.canComment;
     label.hidden = footer.hidden = !current.canComment && !reply.value;
     send.disabled =
@@ -653,6 +661,7 @@ async function openDiscussion(
         text: reply.value,
         parentId,
         audience: drafts.get(mark.id)?.audience ?? current.audience,
+        moved: drafts.get(mark.id)?.moved,
       });
     } else drafts.delete(mark.id);
     update();
@@ -863,6 +872,12 @@ function clearPage() {
   hint?.remove();
   marker.remove();
 }
+// Nothing shown to the previous reader may stay, drafts included.
+function forget() {
+  dismiss();
+  clearPage();
+  root.querySelector(".toast")?.remove();
+}
 async function restorePage() {
   const requestId = ++generation;
   const source = url;
@@ -934,19 +949,15 @@ if (location.origin === API_BASE_URL) {
     }
     if (message.type !== "synced") return;
     if (message.switched) {
-      // Nothing shown to the previous reader may stay, drafts included.
-      if (panel) toast(`Your ${productName} account changed.`);
-      dismiss();
-      clearPage();
+      const open = !!panel;
+      forget();
+      if (open) toast(`Your ${productName} account changed.`);
     }
     pageChanged();
     void restorePage();
   });
   // A page kept for the Back button hears nothing about account changes.
-  window.addEventListener("pagehide", () => {
-    dismiss();
-    clearPage();
-  });
+  window.addEventListener("pagehide", forget);
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) void restorePage();
   });

@@ -49,6 +49,21 @@ Chrome restricts extensions on internal browser pages and the Chrome Web Store. 
 
 ## How saved marks work
 
-The extension remembers a fingerprint of a page URL in local extension storage when you open the original from HighlightClub, check a saved page with the toolbar or editor, or save a highlight. Opening an unrelated page doesn't send its address to HighlightClub. Reloading a known page retrieves personal and shared marks available to the signed-in account. The clipper does not cache passages or notes on disk.
+### Discussions as you browse
+
+On a page you saved, or that was shared with you, a small marker shows the number of comments and how many are unread. Click it, or focus it and press Enter, to list the page's discussions. Opening one marks its Inbox messages as read. Drag the marker or use the arrow keys to move it along either edge. It steps aside for links, buttons, fields and embedded widgets, and waits out of sight when both edges are full. Hide it on one site or everywhere from that list, and bring it back from the toolbar popup.
+
+### The synced page list
+
+Pages are matched in your browser, so HighlightClub never learns about the others:
+
+- The extension downloads a list of fingerprints (shortened SHA-256 hashes) of the pages your account can open, with your account identifier. It keeps them in local extension storage, which web pages can't read.
+- It compares each page you visit with that list. Opening an unrelated page sends nothing to HighlightClub. Only a match sends the page's address, without tracking parameters, to fetch its discussions. The server checks your access again each time.
+- The list is updated every 15 minutes while Chrome is open and online, when Chrome starts, and when you open or leave a HighlightClub tab. Visiting another site never triggers an update. Newly shared and revoked links therefore show up within 15 minutes, and a revoked page shows nothing even before that if you reload it.
+- Signing out empties the list. Signing in with a different account replaces it. Both close any open HighlightClub panel, including unsaved drafts.
+
+Two addresses count as the same page when they differ only by common tracking parameters (`utm_*`, `fbclid`, `gclid` and others in `src/lib/page.ts`) or by a section anchor such as `#comments`. Every other parameter, and app routes such as `#/inbox`, count as a different page.
+
+Opening the original from HighlightClub, checking a saved page with the toolbar or editor, and saving a page or highlight add that page right away. The clipper does not cache passages or notes on disk. The marker's position and the sites where you hid it stay in this browser.
 
 Native CSS highlights leave the page structure intact. HighlightClub records the selection and a DOM range. If a page changes, an unambiguous text match can restore the mark even if the original range no longer resolves. Older marks may only have a DOM range.

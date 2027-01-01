@@ -1,15 +1,19 @@
+import { fingerprint, pageKey } from "../../src/lib/page";
 import { conversations } from "../../src/lib/threads";
 
 // Only extension pages and the isolated content script talk to this worker.
 // The app's HttpOnly NextAuth cookie stays in Chrome's cookie jar.
-async function rpc(name, input, write = false) {
+async function call(name, input, write, reader) {
   const body = JSON.stringify({ json: input });
   const url = new URL("/api/trpc/" + name, API_BASE_URL);
   if (!write && input !== undefined) url.searchParams.set("input", body);
   const response = await fetch(url, {
     method: write ? "POST" : "GET",
     body: write ? body : undefined,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(reader && { "x-reader": reader }),
+    },
     credentials: "include",
     cache: "no-store",
     redirect: "error",
@@ -19,62 +23,217 @@ async function rpc(name, input, write = false) {
   if (response.status === 401) throw new Error("login");
   if (response.status === 404) throw new Error("changed");
   if (response.status === 409) throw new Error("duplicate");
+  if (response.status === 412) throw new Error("switched");
   if (!response.ok || !data.result) throw new Error("request");
   return data.result.data.json;
 }
 
-// Remember only a fingerprint on this browser. Don't send every page a user
-// visits to the app just to discover whether it has highlights.
-async function marker(url) {
-  const hash = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(url),
-  );
-  return "clip:" + btoa(String.fromCharCode(...new Uint8Array(hash)));
+// Fingerprints of the pages this reader can open, and whose list it is. Pages
+// are compared here, so the app never hears about the others. Only extension
+// pages may read the list, not the processes that run web pages.
+const store = chrome.storage.local;
+void store.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+const SYNC_MINUTES = 15;
+let session = 0;
+const added = new Set();
+let writes = Promise.resolve();
+const exclusive = (task) => (writes = writes.then(task, task));
+
+async function announce(switched = false) {
+  const message = { type: "synced", switched };
+  for (const { id } of await chrome.tabs.query({}))
+    chrome.tabs.sendMessage(id, message).catch(() => {});
 }
-async function remember(url) {
-  const key = await marker(url);
-  await chrome.storage.local.set({ [key]: true }).catch(() => {});
+
+// The only place that changes whose list this is. Work started for an earlier
+// reader is dropped, and open tabs close what they showed to them.
+async function become(reader, pages) {
+  const previous = await exclusive(async () => {
+    const { reader: previous } = await store.get("reader");
+    if (previous !== reader) {
+      session++;
+      added.clear();
+    }
+    await store.set({ reader, pages: [...new Set([...pages, ...added])] });
+    return previous;
+  });
+  if (reader || previous) await announce(!!previous && previous !== reader);
 }
-const lookup = (url, highlights = false) =>
-  rpc("links.forPage", { url, highlights });
+
+async function refresh() {
+  added.clear();
+  try {
+    const { reader, pages } = await call("links.fingerprints");
+    await become(reader, pages);
+  } catch (error) {
+    if (error.message === "login") await become(null, []);
+    throw error;
+  }
+}
+// One sync runs at a time and at most one waits, so an older answer can't
+// replace a newer one.
+let syncing = Promise.resolve();
+let waiting;
+function sync() {
+  waiting ??= syncing
+    .catch(() => {})
+    .then(() => {
+      waiting = undefined;
+      return (syncing = refresh());
+    });
+  return waiting;
+}
+// A failed sync keeps the last list. The next alarm tries again.
+const syncQuietly = () => sync().catch(() => {});
+
+// Bind one operation to the reader it starts with. The server refuses it once
+// someone else is signed in, and a late answer is never used.
+async function connect() {
+  const read = () =>
+    exclusive(async () => ({
+      started: session,
+      reader: (await store.get("reader")).reader,
+    }));
+  let state = await read();
+  if (!state.reader) {
+    await sync();
+    state = await read();
+  }
+  const { started, reader } = state;
+  if (!reader) throw new Error("login");
+  const check = () => {
+    if (session !== started) throw new Error("changed");
+  };
+  async function rpc(name, input, write = false) {
+    check();
+    try {
+      const data = await call(name, input, write, reader);
+      check();
+      return data;
+    } catch (error) {
+      check();
+      if (error.message === "login") await become(null, []);
+      if (error.message === "switched") {
+        await syncQuietly();
+        throw new Error("changed");
+      }
+      throw error;
+    }
+  }
+  const lookup = (url, highlights = false) =>
+    rpc("links.forPage", { url, highlights, variants: true });
+  return { rpc, lookup, started };
+}
+
+async function known(url) {
+  const { pages = [] } = await store.get("pages");
+  return pages.includes(await fingerprint(url));
+}
+async function remember(url, started = session) {
+  const key = await fingerprint(url);
+  const isNew = await exclusive(async () => {
+    if (session !== started) return false;
+    added.add(key);
+    const { pages = [] } = await store.get("pages");
+    if (pages.includes(key)) return false;
+    await store.set({ pages: [...pages, key] });
+    return true;
+  });
+  if (isNew) await announce();
+}
+async function forget(url, started) {
+  const key = await fingerprint(url);
+  await exclusive(async () => {
+    if (session !== started) return;
+    added.delete(key);
+    const { pages = [] } = await store.get("pages");
+    await store.set({ pages: pages.filter((page) => page !== key) });
+  });
+}
+
+// Where the page marker sits and where it is hidden. This stays in the browser.
+async function markerSettings(url, { place, hide } = {}) {
+  const site = new URL(url).hostname;
+  const settings = await exclusive(async () => {
+    const { marker = {} } = await store.get("marker");
+    const sites = new Set(marker.sites);
+    if (hide?.site !== undefined) sites[hide.site ? "add" : "delete"](site);
+    const next = {
+      place: place
+        ? {
+            right: !!place.right,
+            top: Math.min(1, Math.max(0, Number(place.top) || 0)),
+          }
+        : marker.place,
+      everywhere: hide?.everywhere ?? !!marker.everywhere,
+      sites: [...sites],
+    };
+    if (place || hide) await store.set({ marker: next });
+    return next;
+  });
+  if (hide) await announce();
+  return {
+    place: settings.place,
+    everywhere: settings.everywhere,
+    site: settings.sites.includes(site),
+  };
+}
+
 const shared = (collection) =>
   collection.visibility === "SHARED" || collection._count.invitations > 0;
 
 async function handle(message, sender) {
   const { type, url, title, collectionId } = message;
   const popup = sender.url === chrome.runtime.getURL("popup.html");
-  const original =
-    type === "original" && new URL(sender.url).origin === API_BASE_URL;
+  const app =
+    ["original", "sync"].includes(type) &&
+    new URL(sender.url).origin === API_BASE_URL;
+  // Chrome reports the address the tab loaded, even after a single-page app
+  // has moved on. An app can't leave its origin that way.
+  const address = new URL(url);
   if (
     sender.id !== chrome.runtime.id ||
-    (!popup && (sender.frameId !== 0 || (!original && sender.url !== url)))
+    (!popup &&
+      (sender.frameId !== 0 ||
+        (!app && new URL(sender.url).origin !== address.origin)))
   )
     throw new Error("source");
-  const address = new URL(url);
   if (
     !["http:", "https:"].includes(address.protocol) ||
     address.username ||
     address.password
   )
     throw new Error("invalid");
-  if (original) return remember(url);
+  if (app) return type === "sync" ? syncQuietly() : remember(url);
+  if (type === "marker") return markerSettings(url, message);
   if (type === "restore" && !popup) {
-    const key = await marker(url);
-    if (!(await chrome.storage.local.get(key))[key]) return [];
-    const items = await lookup(url, true);
-    return items.flatMap((item) =>
-      item.highlights.map((mark) => ({
-        ...mark,
-        linkId: item.id,
-        owner: item.owned ? null : item.owner,
-      })),
-    );
+    if (!(await known(url))) return null;
+    const { lookup, started } = await connect();
+    // Leave out tracking values: the app only needs to know the page.
+    const items = await lookup(pageKey(url), true);
+    if (!items.length) {
+      await forget(url, started);
+      return null;
+    }
+    return {
+      links: items.map((item) => item.id),
+      comments: items.reduce((sum, item) => sum + item.commentCount, 0),
+      unread: items.reduce((sum, item) => sum + item.unread.length, 0),
+      settings: await markerSettings(url),
+      marks: items.flatMap((item) =>
+        item.highlights.map((mark) => ({
+          ...mark,
+          linkId: item.id,
+          owner: item.owned ? null : item.owner,
+        })),
+      ),
+    };
   }
   if (type === "prepare") {
+    const { rpc, lookup, started } = await connect();
     const items = await lookup(url);
     const personal = items.find((item) => item.owned);
-    if (items.length) await remember(url);
+    if (items.length) await remember(url, started);
     const choices = personal ? [] : await rpc("collections.getAll");
     return {
       personal,
@@ -87,17 +246,48 @@ async function handle(message, sender) {
     };
   }
   if (type === "save" && popup) {
+    const { rpc, started } = await connect();
     const link = await rpc("links.save", { url, title, collectionId }, true);
+    await remember(url, started);
     return { id: link.id, archived: !!link.archivedAt };
   }
-  if (!popup && (type === "thread" || type === "reply")) {
+  if (!popup && ["discussions", "thread", "reply", "read"].includes(type)) {
+    // The page may have left the list since its panel opened.
+    if (!(await known(url))) throw new Error("changed");
+    const { rpc, lookup } = await connect();
+    if (type === "read")
+      return rpc(
+        "notifications.markDiscussionRead",
+        { commentIds: message.commentIds.slice(0, 500) },
+        true,
+      );
+    const items = await lookup(pageKey(url));
+    if (type === "discussions") {
+      const lists = await Promise.all(
+        items.map(async (item) => {
+          const notes = await rpc("comment.getByLinkId", { linkId: item.id });
+          return conversations(notes).map(({ root, replies }) => ({
+            id: root.id,
+            linkId: item.id,
+            quote: root.quote,
+            text: root.text,
+            note: !root.quote && !root.rangeSelector,
+            author: { name: root.author.name },
+            owner: item.owned ? null : item.owner,
+            comments: [root, ...replies].filter((n) => n.text).length,
+            unread: [root, ...replies].filter((n) => item.unread.includes(n.id))
+              .length,
+          }));
+        }),
+      );
+      return lists.flat();
+    }
     const { linkId, focus, text } = message;
-    const item = (await lookup(url)).find((item) => item.id === linkId);
+    const item = items.find((item) => item.id === linkId);
     if (!item) throw new Error("changed");
     const notes = await rpc("comment.getByLinkId", { linkId });
     const group = conversations(notes).find((g) => g.root.id === focus);
-    if (!group || !(group.root.quote || group.root.rangeSelector))
-      throw new Error("changed");
+    if (!group) throw new Error("changed");
     if (type === "reply") {
       if (!item.canComment || item.shared !== message.shared)
         throw new Error("changed");
@@ -111,16 +301,17 @@ async function handle(message, sender) {
       );
       return { id: linkId, focus: reply.id };
     }
-    const comments = [group.root, ...group.replies]
-      .filter((n) => n.text)
-      .map((n) => ({
-        id: n.id,
-        text: n.text,
-        name: n.author.name,
-        parentId: n.parentId,
-      }));
+    const thread = [group.root, ...group.replies];
     return {
-      comments,
+      comments: thread
+        .filter((n) => n.text)
+        .map((n) => ({
+          id: n.id,
+          text: n.text,
+          name: n.author.name,
+          parentId: n.parentId,
+        })),
+      unread: thread.map((n) => n.id).filter((id) => item.unread.includes(id)),
       canComment: item.canComment,
       audience: item.audience,
       shared: item.shared,
@@ -128,6 +319,7 @@ async function handle(message, sender) {
   }
   if (type === "highlight" && !popup) {
     const { quote, text, range, linkId } = message;
+    const { rpc, lookup, started } = await connect();
     // New pages use create so a concurrent save to a shared collection
     // cannot silently change the audience of a private draft.
     let link;
@@ -151,7 +343,7 @@ async function handle(message, sender) {
       },
       true,
     );
-    await remember(url);
+    await remember(url, started);
     return { id: link.id, focus: note.id, author: note.author };
   }
   throw new Error("action");
@@ -162,4 +354,21 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     (error) => respond({ error: error.message }),
   );
   return true;
+});
+
+// Sync on a clock, never because of a page visit: the time of a request would
+// otherwise reveal when the reader opens unrelated pages.
+chrome.alarms.onAlarm.addListener(({ name }) => {
+  if (name === "sync") return syncQuietly();
+});
+void chrome.alarms.get("sync").then((alarm) => {
+  if (alarm?.periodInMinutes !== SYNC_MINUTES)
+    return chrome.alarms.create("sync", { periodInMinutes: SYNC_MINUTES });
+});
+chrome.runtime.onStartup.addListener(() => void syncQuietly());
+chrome.runtime.onInstalled.addListener(async () => {
+  // Versions before 0.4 stored one key for each page.
+  const old = Object.keys(await store.get(null));
+  await store.remove(old.filter((key) => key.startsWith("clip:")));
+  await syncQuietly();
 });

@@ -8,6 +8,7 @@
 [hidden] {
   display: none !important;
 }
+.marker,
 .panel,
 .tool,
 .toast,
@@ -228,6 +229,86 @@ a {
   height: 6px;
   background: #fbe194;
   transform: skew(-18deg);
+}
+.marker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 9px 0 7px;
+  border-radius: 17px;
+  box-shadow: 0 2px 10px #2d241326;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font-weight: 600;
+}
+.marker:hover {
+  background: #f1eee4;
+}
+.marker:active {
+  cursor: grabbing;
+}
+.marker img {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+.marker b,
+.thread-item b {
+  border-radius: 9px;
+  padding: 2px 6px;
+  font-size: 11px;
+  background: #ad4123;
+  color: #fff;
+}
+.discussions {
+  padding: 21px 22px 22px;
+}
+.thread-item {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: normal;
+  color: #282620;
+  background: transparent;
+  border: 1px solid #d9d5c8;
+}
+.thread-item:hover {
+  background: #f1eee4;
+}
+.thread-item q,
+.thread-item span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.thread-item small {
+  display: block;
+  margin: 5px 0;
+  font-weight: 400;
+}
+.hide-marker {
+  justify-content: flex-start;
+}
+.quiet {
+  background: none;
+  color: #686458;
+  padding: 0;
+  min-height: 24px;
+}
+.quiet:hover {
+  background: none;
+  text-decoration: underline;
+}
+@media print {
+  .marker {
+    display: none;
+  }
 }
 .toast {
   bottom: 28px;

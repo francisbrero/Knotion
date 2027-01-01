@@ -1,0 +1,253 @@
+export type Place = { right: boolean; top: number };
+type Counts = { comments: number; unread: number };
+
+const EDGE = 8;
+const GAP = 4;
+const STEP = 8;
+const CONTROLS = [
+  "a[href]",
+  "button",
+  "input:not([type=hidden])",
+  "select",
+  "textarea",
+  "summary",
+  "label",
+  "iframe",
+  "embed",
+  "object",
+  "audio[controls]",
+  "video[controls]",
+  "[contenteditable]:not([contenteditable=false])",
+  "[tabindex]:not([tabindex='-1'])",
+  ...(
+    "button link checkbox radio switch slider tab menuitem option combobox " +
+    "textbox searchbox spinbutton scrollbar"
+  )
+    .split(" ")
+    .map((role) => "[role=" + role + "]"),
+].join();
+
+// A wrapper as large as the page is not a control someone aims at.
+const isPageSized = (r: DOMRect) =>
+  r.width > innerWidth / 2 && r.height > innerHeight / 2;
+
+function controls(scope: Document | ShadowRoot, found: DOMRect[] = []) {
+  for (const el of scope.querySelectorAll("*")) {
+    if (el.shadowRoot) controls(el.shadowRoot, found);
+    if (!el.matches(CONTROLS)) continue;
+    const near = [...el.getClientRects()].filter(
+      (r) =>
+        r.width > 0 &&
+        r.height > 0 &&
+        r.bottom > 0 &&
+        r.top < innerHeight &&
+        !isPageSized(r),
+    );
+    if (near.length && el.checkVisibility({ checkVisibilityCSS: true }))
+      found.push(...near);
+  }
+  return found;
+}
+
+// A small button at the edge of the page that steps aside for page controls.
+export function createMarker(
+  host: HTMLElement,
+  button: HTMLButtonElement,
+  actions: { open: () => void; move: (place: Place) => void },
+) {
+  const icon = document.createElement("img");
+  icon.alt = "";
+  const count = document.createElement("span");
+  const badge = document.createElement("b");
+  button.append(icon, count, badge);
+  button.className = "marker";
+  button.type = "button";
+  button.title = "Drag or use the arrow keys to move";
+  let place: Place = { right: true, top: 0.5 };
+  let spot: { right: boolean; y: number } | undefined;
+  let drag: { x: number; y: number; moved: boolean } | undefined;
+  let moved = false;
+
+  const range = () => Math.max(1, innerHeight - button.offsetHeight - 2 * EDGE);
+  const left = (right: boolean) =>
+    right
+      ? document.documentElement.clientWidth - button.offsetWidth - EDGE
+      : EDGE;
+
+  function finder() {
+    const taken = controls(document);
+    const width = button.offsetWidth;
+    const height = button.offsetHeight;
+    const isFree = (right: boolean, y: number) => {
+      const x = left(right);
+      if (
+        taken.some(
+          (r) =>
+            r.left < x + width + GAP &&
+            r.right > x - GAP &&
+            r.top < y + height + GAP &&
+            r.bottom > y - GAP,
+        )
+      )
+        return false;
+      // Scripts also turn plain elements into buttons. Their cursor shows it.
+      return [
+        [x + width / 2, y + height / 2],
+        [x, y],
+        [x + width, y],
+        [x, y + height],
+        [x + width, y + height],
+      ].every(([px = 0, py = 0]) => {
+        const el = document.elementsFromPoint(px, py).find((e) => e !== host);
+        return (
+          !el ||
+          getComputedStyle(el).cursor !== "pointer" ||
+          isPageSized(el.getBoundingClientRect())
+        );
+      });
+    };
+    // The closest free spot on one edge, optionally in one direction only.
+    return (right: boolean, from: number, directions = [1, -1]) => {
+      for (let offset = 0; offset <= innerHeight; offset += STEP) {
+        for (const direction of directions) {
+          const y = from + direction * offset;
+          if (y >= EDGE && y <= EDGE + range() && isFree(right, y))
+            return { right, y };
+        }
+      }
+    };
+  }
+
+  function put(next: typeof spot) {
+    spot = next;
+    // With no free spot, wait for the page to scroll or change.
+    button.style.visibility = next ? "visible" : "hidden";
+    if (!next) return;
+    // Hold on to the edge itself: the width changes with the count and font.
+    button.style.left = next.right ? "auto" : EDGE + "px";
+    button.style.right = next.right ? EDGE + "px" : "auto";
+    button.style.top = next.y + "px";
+  }
+  function settle(keep = true) {
+    // Some apps replace the whole document body, or everything beside it.
+    if (button.parentNode && !host.isConnected)
+      document.documentElement.appendChild(host);
+    if (!button.isConnected || drag?.moved) return;
+    const find = finder();
+    const current = keep && spot && find(spot.right, spot.y, [0]);
+    const from = EDGE + place.top * range();
+    put(current || find(place.right, from) || find(!place.right, from));
+  }
+  function choose(next: NonNullable<typeof spot>) {
+    place = { right: next.right, top: (next.y - EDGE) / range() };
+    actions.move(place);
+  }
+
+  // Scrolling and page changes come in bursts. Look again at most this often.
+  let timer: number | undefined;
+  const later = (ms: number) => () => {
+    timer ??= window.setTimeout(() => {
+      timer = undefined;
+      if (document.visibilityState === "visible") settle();
+    }, ms);
+  };
+  const moving = later(150);
+  const observer = new MutationObserver(later(1000));
+  function watch() {
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "open"],
+    });
+    window.addEventListener("scroll", moving, { capture: true, passive: true });
+    window.addEventListener("resize", moving);
+  }
+  function remove() {
+    observer.disconnect();
+    window.removeEventListener("scroll", moving, { capture: true });
+    window.removeEventListener("resize", moving);
+    window.clearTimeout(timer);
+    timer = undefined;
+    drag = undefined;
+    spot = undefined;
+    button.remove();
+  }
+
+  button.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    moved = false;
+    drag = { x: e.clientX, y: e.clientY, moved: false };
+    button.setPointerCapture(e.pointerId);
+  };
+  button.onpointermove = (e) => {
+    if (!drag) return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4)
+      drag.moved = true;
+    if (!drag.moved) return;
+    button.style.right = "auto";
+    button.style.left = e.clientX - button.offsetWidth / 2 + "px";
+    button.style.top = e.clientY - button.offsetHeight / 2 + "px";
+  };
+  button.onpointerup = (e) => {
+    moved = !!drag?.moved;
+    drag = undefined;
+    if (!moved) return;
+    const y = e.clientY - button.offsetHeight / 2;
+    choose({
+      right: e.clientX > innerWidth / 2,
+      y: Math.min(EDGE + range(), Math.max(EDGE, y)),
+    });
+    settle(false);
+  };
+  button.onpointercancel = () => {
+    drag = undefined;
+    settle(false);
+  };
+  button.onclick = () => {
+    // Releasing a drag also clicks.
+    if (moved) moved = false;
+    else actions.open();
+  };
+  button.onkeydown = (e) => {
+    moved = false;
+    if (!spot || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const find = finder();
+    let next: typeof spot;
+    if (e.key === "ArrowUp") next = find(spot.right, spot.y - 24, [-1]);
+    else if (e.key === "ArrowDown") next = find(spot.right, spot.y + 24, [1]);
+    else if (e.key === "ArrowLeft") next = find(false, spot.y);
+    else if (e.key === "ArrowRight") next = find(true, spot.y);
+    else return;
+    e.preventDefault();
+    if (!next) return;
+    put(next);
+    choose(next);
+  };
+
+  return {
+    remove,
+    focus: () => button.focus({ preventScroll: true }),
+    show(parent: Node, { comments, unread }: Counts, saved?: Place) {
+      const keep =
+        !saved || (saved.right === place.right && saved.top === place.top);
+      if (saved) place = saved;
+      count.textContent = String(comments);
+      badge.textContent = unread > 99 ? "99+" : String(unread);
+      badge.hidden = !unread;
+      button.setAttribute(
+        "aria-label",
+        `${comments} ${comments === 1 ? "comment" : "comments"}` +
+          (unread ? `, ${unread} unread` : "") +
+          ". Open discussions on this page",
+      );
+      if (!button.isConnected) {
+        icon.src = chrome.runtime.getURL("icons/icon48.png");
+        // First in the root, so panels open above it.
+        parent.insertBefore(button, parent.firstChild);
+        watch();
+      }
+      settle(keep);
+    },
+  };
+}

@@ -47,11 +47,11 @@ export default function Support() {
       <p>
         With the Chrome extension, pages you saved or that were shared with you
         show a small marker with the number of comments. Click it to read them.
-        To start a discussion about a whole page, saved or not, click the
-        extension in your toolbar and choose <strong>Discuss this page</strong>.
         Drag it or use the arrow keys to move it, and hide it on one site or
         everywhere from its list. Click the extension in your toolbar to show it
-        again. New and removed shares can take up to 15 minutes to appear.
+        again. New and removed shares can take up to 15 minutes to appear. To
+        start a discussion about a whole page, saved or not, click the extension
+        in your toolbar and choose <strong>Discuss this page</strong>.
       </p>
       <h2>Missing a highlight?</h2>
       <p>

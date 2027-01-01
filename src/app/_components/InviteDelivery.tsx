@@ -10,10 +10,11 @@ export function useRevealInvitation(saved: boolean) {
   return ref;
 }
 
+export const useEmailEnabled = () =>
+  api.sharing.emailEnabled.useQuery(undefined, { staleTime: 60_000 });
+
 export function InviteDelivery({ saved }: { saved: boolean }) {
-  const { data: enabled } = api.sharing.emailEnabled.useQuery(undefined, {
-    staleTime: 60_000,
-  });
+  const { data: enabled } = useEmailEnabled();
   let message = "Invitations go to the reader’s Inbox.";
   if (enabled)
     message = "Invitations go to Inbox. New readers also get an email.";
@@ -31,14 +32,11 @@ export function InviteDelivery({ saved }: { saved: boolean }) {
   );
 }
 
-export function CopyInvitation({ id }: { id: string }) {
+export function CopyInvitation({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState("");
   async function copy() {
-    const url = new URL(
-      "/invite/" + encodeURIComponent(id),
-      window.location.origin,
-    );
+    const url = new URL(path, window.location.origin);
     try {
       await navigator.clipboard.writeText(url.href);
       setCopied(true);

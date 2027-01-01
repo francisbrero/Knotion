@@ -9,7 +9,7 @@ import {
 import Link from "next/link";
 import { signOut } from "next-auth/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Folder, LogOut, Tags } from "lucide-react";
+import { Folder, LogOut, Tags, UserPlus } from "lucide-react";
 import type { Session } from "next-auth";
 import { Header } from "./Header";
 import {
@@ -19,6 +19,7 @@ import {
   useReader,
 } from "./reading-context";
 import { Avatar, HelpLinks, home, Modal, withQuery } from "./common";
+import { InviteFriend } from "./InviteFriend";
 import { LinkForm } from "./LinkForm";
 import { Bookmarklet } from "../dashboard/bookmarklet";
 
@@ -100,6 +101,11 @@ export function Workspace({
         </Modal>
       )}
       {overlay === "account" && <Account close={close} />}
+      {overlay === "invite" && (
+        <Modal name="Invite a friend" close={close}>
+          <InviteFriend />
+        </Modal>
+      )}
       {overlay === "search" && <SearchDialog close={close} />}
       <div
         className="pointer-events-none fixed inset-x-0 bottom-[calc(20px+env(safe-area-inset-bottom))] z-14 flex justify-center px-4"
@@ -127,7 +133,7 @@ export function Workspace({
 }
 
 function Account({ close }: { close: () => void }) {
-  const { user } = useReader();
+  const { user, open } = useReader();
   return (
     <Modal name="Account" close={close}>
       <div className="profile row border-hair mb-2.5 gap-[13px] border-b pb-[17px] wrap-anywhere">
@@ -146,6 +152,10 @@ function Account({ close }: { close: () => void }) {
           <Tags size={17} />
           Tags
         </Link>
+        <button onClick={() => open("invite")}>
+          <UserPlus size={17} />
+          Invite a friend
+        </button>
         <button onClick={() => void signOut({ callbackUrl: "/" })}>
           <LogOut size={17} />
           Sign out

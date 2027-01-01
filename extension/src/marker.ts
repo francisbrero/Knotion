@@ -35,6 +35,17 @@ const EMBEDS = "iframe,embed,object,video";
 const isPageSized = (r: DOMRect) =>
   r.width > innerWidth / 2 && r.height > innerHeight / 2;
 
+// Scripts also turn plain elements into buttons, and the cursor shows it. Only
+// the element that sets it counts, not everything inside a clickable page.
+function isScripted(el: Element, scope: Document | ShadowRoot) {
+  const parent =
+    el.parentElement ?? (scope instanceof ShadowRoot ? scope.host : null);
+  return (
+    getComputedStyle(el).cursor === "pointer" &&
+    (!parent || getComputedStyle(parent).cursor !== "pointer")
+  );
+}
+
 // On-screen controls within "reach" of the left or right edge, also inside
 // widgets that hide their contents from the page in a closed shadow root.
 function controls(
@@ -48,10 +59,7 @@ function controls(
     const inside =
       el instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(el);
     if (inside) controls(inside, reach, host, found);
-    if (!el.matches(CONTROLS)) continue;
     const embed = el.matches(EMBEDS);
-    // An overlay that lets clicks through has nothing to cover.
-    if (embed && getComputedStyle(el).pointerEvents === "none") continue;
     const near = [...el.getClientRects()].filter(
       (r) =>
         r.width > 0 &&
@@ -62,8 +70,11 @@ function controls(
           r.right > document.documentElement.clientWidth - reach) &&
         (embed || !isPageSized(r)),
     );
-    if (near.length && el.checkVisibility({ checkVisibilityCSS: true }))
-      found.push(...near);
+    if (!near.length || !(el.matches(CONTROLS) || isScripted(el, scope)))
+      continue;
+    // An overlay that lets clicks through has nothing to cover.
+    if (embed && getComputedStyle(el).pointerEvents === "none") continue;
+    if (el.checkVisibility({ checkVisibilityCSS: true })) found.push(...near);
   }
   return found;
 }
@@ -105,31 +116,13 @@ export function createMarker(
     const taken = controls(document, EDGE + width + GAP, host);
     const isFree = (right: boolean, y: number) => {
       const x = left(right);
-      if (
-        taken.some(
-          (r) =>
-            r.left < x + width + GAP &&
-            r.right > x - GAP &&
-            r.top < y + height + GAP &&
-            r.bottom > y - GAP,
-        )
-      )
-        return false;
-      // Scripts also turn plain elements into buttons. Their cursor shows it.
-      return [
-        [x + width / 2, y + height / 2],
-        [x, y],
-        [x + width, y],
-        [x, y + height],
-        [x + width, y + height],
-      ].every(([px = 0, py = 0]) => {
-        const el = document.elementsFromPoint(px, py).find((e) => e !== host);
-        return (
-          !el ||
-          getComputedStyle(el).cursor !== "pointer" ||
-          isPageSized(el.getBoundingClientRect())
-        );
-      });
+      return !taken.some(
+        (r) =>
+          r.left < x + width + GAP &&
+          r.right > x - GAP &&
+          r.top < y + height + GAP &&
+          r.bottom > y - GAP,
+      );
     };
     // The closest free spot on one edge, optionally in one direction only.
     return (right: boolean, from: number, directions = [1, -1]) => {

@@ -767,9 +767,16 @@ test("the marker moves by keyboard and drag, and steps aside for controls", asyn
             ? [home.x - 40, home.y - 30, 60, 34]
             : shadow
               ? [home.x + home.width / 4 - 3, home.y + 4, 6, 12]
-              : kind === "frame"
-                ? [innerWidth / 3, 0, (innerWidth * 2) / 3, innerHeight]
-                : [home.x - 20, home.y - 10, home.width + 20, home.height + 20];
+              : kind === "script"
+                ? [home.x + home.width - 20, home.y + 5, 12, 10]
+                : kind === "frame"
+                  ? [innerWidth / 3, 0, (innerWidth * 2) / 3, innerHeight]
+                  : [
+                      home.x - 20,
+                      home.y - 10,
+                      home.width + 20,
+                      home.height + 20,
+                    ];
         const [x, y, width, height] = spot;
         const style = `position:fixed;padding:0;border:0;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
         document.body.append(el);

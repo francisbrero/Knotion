@@ -77,9 +77,14 @@ void test("friend invitations", { skip: !local }, async (t) => {
         undefined,
         "<script>Untrusted</script>\nhttps://bad.test",
       );
-      await alice.api.links.create({
+      const { id: linkId } = await alice.api.links.create({
         url: "http://127.0.0.1/secret",
         title: "Secret article",
+      });
+      await alice.api.comment.create({
+        linkId,
+        text: "Secret note",
+        quote: "Secret passage",
       });
       const email = address();
       await alice.api.sharing.inviteFriend({

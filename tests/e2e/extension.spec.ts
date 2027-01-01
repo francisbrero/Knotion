@@ -510,8 +510,10 @@ test("a page note opens, clears and takes a reply on the page", async ({
   // Open discussion, then Reply after each of four comments, then the editor.
   for (let i = 0; i < 9; i++) await article.keyboard.press("Tab");
   await article.keyboard.insertText("My answer");
-  await article.keyboard.press("Tab");
-  await article.keyboard.press("Enter");
+  // The marker doesn't throw the draft away.
+  await press(MARKER);
+  await expect.poll(text).toContain("Send your draft or close it first.");
+  await press("Send reply");
   await expect.poll(text).toContain("Reply sent");
   const reply = await db.comment.findFirstOrThrow({
     where: { linkId: link.id, authorId: reader.id },

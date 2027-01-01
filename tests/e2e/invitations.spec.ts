@@ -406,10 +406,10 @@ test("without email delivery a reader copies the site link", async ({
   await page.route(/sharing\.emailEnabled/, async (route) => {
     const response = await route.fetch();
     const body = await response.text();
-    expect(body).toContain('"json":true');
+    expect(body).toContain("[[true]]");
     await route.fulfill({
       response,
-      body: body.replace('"json":true', '"json":false'),
+      body: body.replace("[[true]]", "[[false]]"),
     });
   });
   const dialog = await openFriendDialog(page);

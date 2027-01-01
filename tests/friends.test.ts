@@ -243,31 +243,35 @@ void test("friend invitations", { skip: !local }, async (t) => {
   );
 
   await t.test("joining gives neither reader access to the other", async () => {
+    async function shelve({ api }: Reader) {
+      const { id: linkId } = await api.links.create({
+        url: "http://127.0.0.1/" + randomUUID(),
+      });
+      await api.comment.create({ linkId, text: "Private note" });
+      const { id: collectionId } = await api.collections.create({
+        name: randomUUID(),
+      });
+      await api.collections.addLink({ linkId, collectionId });
+      return { linkId, collectionId };
+    }
     const alice = await reader();
     const email = address();
+    const before = await shelve(alice);
     await alice.api.sharing.inviteFriend({ email });
     const bob = await reader(email, "Bob");
-    for (const [owner, other] of [
-      [alice, bob],
-      [bob, alice],
+    for (const [{ api }, { linkId, collectionId }] of [
+      [bob, before],
+      [bob, await shelve(alice)],
+      [alice, await shelve(bob)],
     ] as const) {
-      const link = await owner.api.links.create({
-        url: "http://127.0.0.1/" + owner.id,
-      });
-      const linkId = link.id;
-      await owner.api.comment.create({ linkId, text: "Private note" });
-      const collection = await owner.api.collections.create({
-        name: "Private",
-      });
-      await assert.rejects(other.api.links.getById({ id: linkId }));
-      await assert.rejects(
-        other.api.collections.getById({ id: collection.id }),
-      );
-      await assert.rejects(other.api.comment.getByLinkId({ linkId }));
-      await assert.rejects(other.api.comment.create({ linkId, text: "Hi" }));
-      assert.deepEqual(await other.api.sharing.incoming(), []);
-      assert.deepEqual(await other.api.collections.incoming(), []);
-      assert.equal((await other.api.notifications.count()).count, 0);
+      await assert.rejects(api.links.getById({ id: linkId }));
+      await assert.rejects(api.collections.getById({ id: collectionId }));
+      await assert.rejects(api.comment.getByLinkId({ linkId }));
+      await assert.rejects(api.comment.create({ linkId, text: "Hi" }));
+      assert.equal((await api.links.library({ scope: "shared" })).total, 0);
+      assert.deepEqual(await api.sharing.incoming(), []);
+      assert.deepEqual(await api.collections.incoming(), []);
+      assert.equal((await api.notifications.count()).count, 0);
     }
   });
 });

@@ -13,7 +13,10 @@ export function InviteFriend() {
     onSuccess: () => setAddress(""),
   });
   if (email.isLoading) return <Loading />;
-  if (email.data === false)
+  // The server has the last word when the answer above is missing or stale.
+  const off =
+    email.data === false || invite.error?.data?.code === "PRECONDITION_FAILED";
+  if (off)
     return (
       <>
         <p className="mb-2">

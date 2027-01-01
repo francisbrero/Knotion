@@ -418,3 +418,26 @@ test("without email delivery a reader copies the site link", async ({
   await dialog.getByRole("button", { name: "Copy invitation link" }).click();
   await expect(dialog.getByLabel("Invitation link")).toHaveValue(baseURL + "/");
 });
+
+test("a reader whose dialog missed that email is off still gets the link", async ({
+  page,
+  db,
+}) => {
+  const { email } = await signIn(page.context(), db);
+  // The refusal of the reader's own address, turned into the one for no email.
+  await page.route(/sharing\.inviteFriend/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    expect(body).toContain("BAD_REQUEST");
+    await route.fulfill({
+      response,
+      body: body.replace("BAD_REQUEST", "PRECONDITION_FAILED"),
+    });
+  });
+  const dialog = await openFriendDialog(page);
+  await dialog.getByLabel("Google email").fill(email);
+  await dialog.getByRole("button", { name: "Send invitation" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Copy invitation link" }),
+  ).toBeVisible();
+});

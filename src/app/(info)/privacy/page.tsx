@@ -10,7 +10,7 @@ export default function Privacy() {
   return (
     <>
       <h1>Privacy policy</h1>
-      <p className="text-caption text-soft">Updated December 30, 2026</p>
+      <p className="text-caption text-soft">Updated December 31, 2026</p>
       <p>
         HighlightClub lets you save web pages and discuss passages with other
         readers. This policy covers the web app and the HighlightClub Chrome
@@ -29,17 +29,33 @@ export default function Privacy() {
       <h2>While you browse</h2>
       <p>
         The extension runs on regular web pages so it can offer a Highlight
-        button when you select text and mark passages you saved. It checks a
-        fingerprint of the page address against a list in this browser. Simply
-        selecting text does not send it to HighlightClub.
+        button when you select text, and show the discussions on pages you saved
+        or that were shared with you. Simply selecting text does not send it to
+        HighlightClub.
+      </p>
+      <p>
+        To recognize those pages, the extension downloads a list of
+        fingerprints, one for each page your account can open, and keeps it in
+        this browser with your account identifier. It compares every page you
+        visit with that list on your device. Visiting an unrelated page sends
+        nothing to HighlightClub. When a page matches, the extension sends its
+        address, without common tracking parameters, to load the discussions.
+      </p>
+      <p>
+        The list is updated every 15 minutes while Chrome is running, when
+        Chrome starts, and when you open or leave a HighlightClub tab. Pages
+        that are no longer shared with you are removed then. Signing out empties
+        the list and signing in with another account replaces it. Removing the
+        extension deletes it. Sites where you hide the comment marker are
+        remembered only in this browser.
       </p>
       <p>
         Opening the toolbar or the highlight editor sends the current page URL
         to HighlightClub to look for your saved copy and shared discussions.
-        Opening an original from the app, finding a saved page or saving a
-        highlight lets the extension remember that URL’s fingerprint locally. On
-        return visits it can send the matching URL to restore your marks. It
-        does not send a list of every page you visit.
+        Opening an original from the app, finding a saved page or saving one
+        adds its fingerprint to the list right away. Opening a discussion on the
+        page marks its Inbox messages as read. The extension does not send a
+        list of the pages you visit.
       </p>
 
       <h2>What you save and share</h2>

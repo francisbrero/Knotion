@@ -8,7 +8,7 @@ import {
   idInput,
   protectedProcedure,
 } from "../trpc";
-import { accessible, pagination } from "../reading";
+import { accessible, discussionNotices, pagination } from "../reading";
 import { notifyUser } from "~/server/events";
 
 const noticeSelect = {
@@ -134,6 +134,25 @@ export const notificationsRouter = createTRPCRouter({
       if (!updated) fail("NOT_FOUND", "Message not found.");
       await notifyUser(userId, "notification-updated");
       return updated;
+    }),
+
+  // The extension knows which comments a reader has opened, not which Inbox
+  // messages point at them.
+  markDiscussionRead: protectedProcedure
+    .input(z.object({ commentIds: z.string().array().min(1).max(500) }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.user.id;
+      const { count } = await ctx.db.notification.updateMany({
+        where: {
+          userId,
+          isRead: false,
+          type: { in: discussionNotices },
+          entityId: { in: input.commentIds },
+        },
+        data: { isRead: true },
+      });
+      if (count) await notifyUser(userId, "notification-updated");
+      return { count };
     }),
 
   markAllAsRead: protectedProcedure.mutation(async ({ ctx }) => {

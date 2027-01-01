@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Session } from "next-auth";
 import { z } from "zod";
-type Viewer = Session["user"];
+export type Viewer = Session["user"];
 
 const idAndName = { id: true, name: true } as const;
 
@@ -34,6 +34,18 @@ export function accessible(user: Viewer, write = false): Prisma.LinkWhereInput {
   };
 }
 
+// Inbox messages that point at a comment.
+export const discussionNotices = [
+  "NEW_COMMENT",
+  "COMMENT_REPLY",
+  "DISCUSSION_SHARED",
+];
+
+// Counted as a comment. A highlight without a note isn't one.
+export const writtenFilter = {
+  text: { not: "" },
+} satisfies Prisma.CommentWhereInput;
+
 // A shared link may also be in the owner's private folders. Never send those
 // names, private tags or other invitees' email addresses to a guest.
 export function linkSelect(user: Viewer) {
@@ -50,7 +62,7 @@ export function linkSelect(user: Viewer) {
     archivedAt: true,
     _count: {
       select: {
-        comments: { where: { text: { not: "" } } },
+        comments: { where: writtenFilter },
         // Owners must see pending access before writing a note. Guests
         // receive their own role below, never the size of the invite list.
         invitations: { where: { link: { ownerId: user.id } } },

@@ -1,16 +1,67 @@
-import { chromium, type Page } from "@playwright/test";
+import { chromium, type Page, type Worker } from "@playwright/test";
+import type { PrismaClient } from "@prisma/client";
 import { execFileSync } from "node:child_process";
 import { cpSync } from "node:fs";
 import { basename } from "node:path";
+import { fingerprint } from "../../src/lib/page";
 import { test as base, expect, isolate, liveUpdates, signIn } from "./fixtures";
 
 const url = "http://127.0.0.1/article";
 const quote = "A page worth remembering.";
+type Box = { x: number; y: number; width: number; height: number };
 type Clipper = {
   article: Page;
+  worker: Worker;
+  // Requests the extension's worker sent to the app, by procedure.
+  calls: () => Promise<{ name: string; url: string }[]>;
+  // Fire the worker's own alarm, as Chrome does every 15 minutes.
+  sync: () => Promise<void>;
+  pages: () => Promise<string[]>;
+  box: (label: string) => Promise<Box | undefined>;
+  press: (label: string) => Promise<void>;
   popupURL: string;
   labels: () => Promise<string[]>;
+  text: () => Promise<string>;
 };
+
+type Recorder = {
+  fetch: typeof fetch;
+  calls: string[];
+  held?: string;
+  delayed?: string;
+  release?: () => void;
+  // Opens a storage read that a test holds back.
+  read?: () => void;
+  // Every page list the worker stored.
+  lists?: string[][];
+};
+declare const chrome: {
+  alarms: {
+    create: (
+      name: string,
+      info: { when: number; periodInMinutes: number },
+    ) => Promise<void>;
+    get: (name: string) => Promise<{ periodInMinutes?: number } | undefined>;
+  };
+  storage: {
+    local: {
+      get: (key: string) => Promise<{ pages?: string[] }>;
+      onChanged: {
+        addListener: (
+          listener: (changes: { pages?: { newValue: string[] } }) => void,
+        ) => void;
+      };
+    };
+  };
+};
+// Two sites with the same text. Only some of their pages are saved.
+const isArticle = (address: URL) =>
+  ["127.0.0.1", "other.test"].includes(address.hostname) && !address.port;
+const MARKER = "Open discussions on this page";
+const invite = (db: PrismaClient, linkId: string, inviteeEmail: string) =>
+  db.linkInvitation.create({
+    data: { linkId, inviteeEmail, role: "COMMENT", acceptedAt: new Date() },
+  });
 
 const test = base.extend<{ clipper: Clipper }>({
   clipper: async ({ baseURL }, provide, info) => {
@@ -23,7 +74,11 @@ const test = base.extend<{ clipper: Clipper }>({
     cpSync("public/fonts", info.outputPath("public/fonts"), {
       recursive: true,
     });
-    for (const file of ["src/lib/threads.ts", "src/lib/brand.ts"])
+    for (const file of [
+      "src/lib/threads.ts",
+      "src/lib/brand.ts",
+      "src/lib/page.ts",
+    ])
       cpSync(file, info.outputPath(file));
     execFileSync(
       process.execPath,
@@ -47,9 +102,50 @@ const test = base.extend<{ clipper: Clipper }>({
         context.serviceWorkers()[0] ??
         (await context.waitForEvent("serviceworker"));
       const popupURL = new URL("popup.html", worker.url()).href;
+      // Record the worker's requests, and let a test hold back a request or its answer.
+      await worker.evaluate(() => {
+        const scope = globalThis as unknown as Recorder;
+        const send = scope.fetch;
+        scope.calls = [];
+        scope.fetch = async (...args) => {
+          const url = new Request(...args).url;
+          scope.calls.push(url);
+          const wait = async (pattern?: string) => {
+            if (pattern && new RegExp(pattern).test(url))
+              await new Promise<void>((resolve) => (scope.release = resolve));
+          };
+          await wait(scope.delayed);
+          const response = await send(...args);
+          await wait(scope.held);
+          return response;
+        };
+      });
+      const calls = async () =>
+        (
+          await worker.evaluate(() => (globalThis as unknown as Recorder).calls)
+        ).map((url) => ({
+          name: new URL(url).pathname.replace("/api/trpc/", ""),
+          url,
+        }));
+      const sync = async () => {
+        const count = async () =>
+          (await calls()).filter((c) => c.name === "links.fingerprints").length;
+        const before = await count();
+        await worker.evaluate(() =>
+          chrome.alarms.create("sync", {
+            when: Date.now(),
+            periodInMinutes: 15,
+          }),
+        );
+        await expect.poll(count).toBeGreaterThan(before);
+      };
+      const pages = () =>
+        worker.evaluate(
+          async () => (await chrome.storage.local.get("pages")).pages ?? [],
+        );
       const article = context.pages()[0] ?? (await context.newPage());
       // A repeated quote requires the clipper to restore the saved DOM range.
-      await article.route(url, (route) =>
+      await article.route(isArticle, (route) =>
         route.fulfill({
           contentType: "text/html",
           body: `<!doctype html><title>Research article</title><main style="padding:80px"><p>${quote}</p><p>${quote}</p></main>`,
@@ -62,7 +158,37 @@ const test = base.extend<{ clipper: Clipper }>({
         const { nodes } = await cdp.send("Accessibility.getFullAXTree");
         return nodes.map((node) => String(node.name?.value ?? ""));
       };
-      await provide({ article, popupURL, labels });
+      const box = async (label: string) => {
+        const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+        const node = nodes.find(
+          (n) =>
+            n.role?.value === "button" &&
+            String(n.name?.value ?? "").includes(label),
+        );
+        if (!node?.backendDOMNodeId) return;
+        const { model } = await cdp.send("DOM.getBoxModel", {
+          backendNodeId: node.backendDOMNodeId,
+        });
+        const [x = 0, y = 0] = model.border;
+        return { x, y, width: model.width, height: model.height };
+      };
+      const press = async (label: string) => {
+        await expect.poll(() => box(label)).toBeTruthy();
+        const at = (await box(label))!;
+        await article.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      };
+      await provide({
+        article,
+        worker,
+        calls,
+        sync,
+        pages,
+        box,
+        press,
+        popupURL,
+        labels,
+        text: async () => (await labels()).join(),
+      });
     } finally {
       await context.close();
     }
@@ -114,6 +240,8 @@ test("the popup saves a page and the clipper restores its original highlight", a
   await expect(popup.getByText("Only you")).toBeVisible();
   await popup.getByRole("button", { name: "Save link" }).click();
   await expect(status).toHaveText("Saved to Library");
+  // The open tab learns about the page without another sync or visit.
+  await expect.poll(labels).toContain("0 comments. " + MARKER);
   await article.bringToFront();
   await popup.reload();
   await expect(status).toHaveText("Already in your library");
@@ -162,14 +290,7 @@ test("a reply on the original page reaches an invited reader in the web app", as
     where: { url, ownerId },
     select: { id: true },
   });
-  await db.linkInvitation.create({
-    data: {
-      linkId: link.id,
-      inviteeEmail: guest.email,
-      role: "COMMENT",
-      acceptedAt: new Date(),
-    },
-  });
+  await invite(db, link.id, guest.email);
   const subscribed = await liveUpdates(guest.page.context());
   await guest.page.goto("/dashboard/" + link.id);
   await subscribed("private-user-" + guest.id);
@@ -223,4 +344,719 @@ test("a concurrent shared save cannot publish a private highlight draft", async 
       "This link changed. Reopen HighlightClub to check who can see it.",
     );
   expect(await db.comment.count({ where: { authorId: ownerId } })).toBe(0);
+});
+
+// An article saved by another reader and shared with this one.
+async function share(
+  db: PrismaClient,
+  reader: { id: string; email: string },
+  notes: string[],
+  address = url,
+) {
+  const owner = await db.user.create({
+    data: { name: "Carol", email: crypto.randomUUID() + "@example.test" },
+  });
+  const link = await db.link.create({
+    data: { url: address, ownerId: owner.id },
+  });
+  const grant = await invite(db, link.id, reader.email);
+  const add = async (
+    text: string,
+    parentId?: string,
+    passage: string | null = quote,
+  ) => {
+    const comment = await db.comment.create({
+      data: {
+        text,
+        parentId,
+        quote: parentId ? null : passage,
+        linkId: link.id,
+        authorId: owner.id,
+      },
+    });
+    const notice = await db.notification.create({
+      data: {
+        userId: reader.id,
+        entityId: comment.id,
+        type: parentId ? "COMMENT_REPLY" : "NEW_COMMENT",
+      },
+    });
+    return { id: comment.id, notice: notice.id };
+  };
+  const comments = [];
+  for (const note of notes) comments.push(await add(note));
+  return { link, grant, comments, add };
+}
+const isRead = async (db: PrismaClient, id: string) =>
+  (await db.notification.findUniqueOrThrow({ where: { id } })).isRead;
+
+test("a reader who arrives from elsewhere finds and reads the discussions", async ({
+  clipper,
+  db,
+}) => {
+  test.setTimeout(75_000);
+  const { article, labels, sync, calls, text } = clipper;
+  const reader = await signIn(article.context(), db);
+  const { comments, add } = await share(db, reader, ["First", "Second"]);
+  const [first, second] = comments;
+  if (!first || !second) throw Error("Missing comments");
+  await sync();
+  await article.goto(url + "?utm_source=search&gclid=1#section");
+  await expect.poll(labels).toContain("2 comments, 2 unread. " + MARKER);
+  const lookup = (await calls())
+    .filter((c) => c.name === "links.forPage")
+    .at(-1);
+  expect(lookup?.url).not.toMatch(/utm_source|gclid|section/);
+
+  // The article has no controls, so the marker is the first stop.
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Enter");
+  await expect.poll(labels).toContain("Discussions on this page");
+  await expect.poll(text).toContain("Carol");
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Enter");
+  await expect.poll(labels).toContain("Reply to this highlight");
+  await expect.poll(() => isRead(db, first.notice)).toBe(true);
+  expect(await isRead(db, second.notice)).toBe(false);
+  await expect.poll(labels).toContain("2 comments, 1 unread. " + MARKER);
+
+  // Jumping to a section keeps the discussion open.
+  await article.evaluate(() => (location.hash = "another"));
+  await db.notification.update({
+    where: { id: first.notice },
+    data: { isRead: false },
+  });
+  const reply = await add("A later reply", first.id);
+  await expect
+    .poll(() => isRead(db, reply.notice), { timeout: 20_000 })
+    .toBe(true);
+  // Polling clears what is new on screen, not what the reader marked unread.
+  expect(await isRead(db, first.notice)).toBe(false);
+
+  // Escape returns the focus to the marker.
+  await article.keyboard.press("Escape");
+  await expect.poll(labels).not.toContain("Reply to this highlight");
+  await article.keyboard.press("Enter");
+  await expect.poll(labels).toContain("Discussions on this page");
+});
+
+test("a page note opens, clears and takes a reply on the page", async ({
+  clipper,
+  db,
+}) => {
+  test.setTimeout(75_000);
+  const { article, sync, press, text, worker, calls } = clipper;
+  const reader = await signIn(article.context(), db);
+  const { link, add } = await share(db, reader, []);
+  const note = await add("A note on the whole page", undefined, null);
+  const seen = await add("Already read", note.id);
+  const old = await add("Pointed out again", note.id);
+  // Inbox messages that aren't unread comments: a passage without a note, and
+  // a pointer to a comment that was read before.
+  const bare = await add("");
+  const pointer = await db.notification.create({
+    data: { userId: reader.id, entityId: old.id, type: "DISCUSSION_SHARED" },
+  });
+  const mark = (id: string, isRead: boolean) =>
+    db.notification.update({ where: { id }, data: { isRead } });
+  await mark(seen.notice, true);
+  await mark(old.notice, true);
+  await sync();
+  await expect.poll(text).toContain("3 comments, 1 unread. " + MARKER);
+
+  // Nothing of it survives in a page that Chrome keeps for the Back button.
+  await press(MARKER);
+  await expect.poll(text).toContain("Page note by Carol");
+  const transition = (type: string) =>
+    article.evaluate(
+      (type) =>
+        window.dispatchEvent(
+          new PageTransitionEvent(type, { persisted: true }),
+        ),
+      type,
+    );
+  await transition("pagehide");
+  await expect.poll(text).not.toContain("Page note by Carol");
+  expect(await text()).not.toContain(MARKER);
+  await transition("pageshow");
+
+  await press(MARKER);
+  await press(quote);
+  await expect.poll(() => isRead(db, bare.notice)).toBe(true);
+  expect(await isRead(db, pointer.id)).toBe(false);
+  await article.keyboard.press("Escape");
+  await press(MARKER);
+  await press("A note on the whole page");
+  await expect.poll(text).toContain("Reply to this page note");
+  await expect.poll(() => isRead(db, note.notice)).toBe(true);
+  expect(await isRead(db, pointer.id)).toBe(true);
+  // Marking a comment unread that was read before the panel opened also lasts.
+  await mark(seen.notice, false);
+  // This reply arrives while the panel is refreshing.
+  const gate = (delayed?: string) =>
+    worker.evaluate((delayed) => {
+      const scope = globalThis as unknown as Recorder;
+      scope.delayed = delayed;
+      if (!delayed) scope.release?.();
+    }, delayed);
+  const before = (await calls()).length;
+  await gate("comment.getByLinkId");
+  await expect
+    .poll(
+      () =>
+        worker.evaluate(() => !!(globalThis as unknown as Recorder).release),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  // The unread state must be read after the comments, never alongside.
+  await article.waitForTimeout(300);
+  const since = (await calls()).slice(before).map((c) => c.url);
+  expect(since.join()).toContain("comment.getByLinkId");
+  expect(since.join()).not.toMatch(/links\.forPage[^,]*linkId/);
+  const later = await add("Later", note.id);
+  await gate();
+  await expect
+    .poll(() => isRead(db, later.notice), { timeout: 20_000 })
+    .toBe(true);
+  expect(await isRead(db, seen.notice)).toBe(false);
+
+  // Open discussion, then Reply after each of four comments, then the editor.
+  for (let i = 0; i < 9; i++) await article.keyboard.press("Tab");
+  await article.keyboard.insertText("My answer");
+  // The marker doesn't throw the draft away.
+  await press(MARKER);
+  await expect.poll(text).toContain("Send your draft or close it first.");
+  await press("Send reply");
+  await expect.poll(text).toContain("Reply sent");
+  const reply = await db.comment.findFirstOrThrow({
+    where: { linkId: link.id, authorId: reader.id },
+  });
+  expect(reply).toMatchObject({ text: "My answer", parentId: note.id });
+});
+
+test("an unsent reply survives the marker and losing an overlapping highlight", async ({
+  clipper,
+  db,
+}) => {
+  test.setTimeout(90_000);
+  const { article, sync, press, text, worker } = clipper;
+  const reader = await signIn(article.context(), db);
+  // The newest link comes first.
+  const second = await share(db, reader, ["Second topic"]);
+  const first = await share(db, reader, ["First topic"]);
+  // The quote must appear once to be marked without a saved range.
+  await article.unroute(isArticle);
+  await article.route(isArticle, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><title>Article</title><p>" + quote,
+    }),
+  );
+  await sync();
+  await article.goto(url);
+  await expect.poll(text).toContain(MARKER);
+  await article.locator("p").click({ position: { x: 30, y: 7 } });
+  await expect.poll(text).toContain("Reply to Carol");
+  await expect.poll(text).toContain("Overlapping highlights (2)");
+  // From the chosen highlight: Open discussion, the author, Reply, the editor.
+  for (let i = 0; i < 4; i++) await article.keyboard.press("Tab");
+  await article.keyboard.insertText("Not sent yet");
+  await expect.poll(text).toContain("Not sent yet");
+  for (let i = 0; i < 4; i++) await article.keyboard.press("Shift+Tab");
+  await article.keyboard.press("ArrowDown");
+  await expect.poll(text).not.toContain("Not sent yet");
+  await press(MARKER);
+  await expect.poll(text).toContain("Send your draft or close it first.");
+  // The marker comes first, then Close, then the highlight picker.
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("ArrowUp");
+  await expect.poll(text).toContain("Not sent yet");
+
+  // The other highlight goes while the reply is being sent.
+  const hold = (pattern?: string) =>
+    worker.evaluate((pattern) => {
+      const scope = globalThis as unknown as Recorder;
+      scope.held = pattern;
+      const resume = scope.release;
+      scope.release = undefined;
+      resume?.();
+    }, pattern);
+  await hold("comment.create");
+  await press("Send reply");
+  await expect
+    .poll(() =>
+      worker.evaluate(() => !!(globalThis as unknown as Recorder).release),
+    )
+    .toBe(true);
+  await db.linkInvitation.delete({ where: { id: second.grant.id } });
+  await sync();
+  await expect.poll(text).not.toContain("Overlapping highlights");
+  await hold();
+  await expect.poll(text).toContain("Reply sent");
+  const reply = await db.comment.findFirstOrThrow({
+    where: { authorId: reader.id },
+  });
+  expect(reply).toMatchObject({
+    text: "Not sent yet",
+    linkId: first.link.id,
+    parentId: first.comments[0]?.id,
+  });
+
+  // The chosen highlight goes, and the page can't be looked up again.
+  const third = await share(db, reader, ["Third topic"]);
+  await sync();
+  await expect.poll(text).toContain("3 comments");
+  await article.locator("p").click({ position: { x: 30, y: 7 } });
+  await expect.poll(text).toContain("Overlapping highlights (2)");
+  await article.keyboard.press("ArrowDown");
+  await expect.poll(text).toContain("Not sent yet"); // the reply just sent
+  for (let i = 0; i < 6; i++) await article.keyboard.press("Tab");
+  await article.keyboard.insertText("Still writing");
+  await expect.poll(text).toContain("Still writing");
+  for (let i = 0; i < 6; i++) await article.keyboard.press("Shift+Tab");
+  await article.keyboard.press("ArrowUp");
+  await expect.poll(text).not.toContain("Still writing");
+  await hold("links.forPage.*highlights");
+  await db.linkInvitation.delete({ where: { id: third.grant.id } });
+  await expect.poll(text, { timeout: 20_000 }).toContain("Still writing");
+  await hold();
+});
+
+test("unrelated pages never reach the app, also inside a single-page app", async ({
+  clipper,
+  db,
+}) => {
+  const { article, labels, sync, pages, calls, worker, text } = clipper;
+  const reader = await signIn(article.context(), db);
+  await share(db, reader, ["Hello"]);
+  await sync();
+  // Until the list is stored, a lookup would wait and go unnoticed.
+  await expect.poll(pages).toHaveLength(1);
+  const sent: string[] = [];
+  article.on("request", (request) => sent.push(request.url()));
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as Recorder & { asked: string[] };
+    scope.calls = [];
+    scope.asked = [];
+    (
+      chrome as unknown as {
+        runtime: {
+          onMessage: { addListener: (f: (m: { url: string }) => void) => void };
+        };
+      }
+    ).runtime.onMessage.addListener(({ url }) => void scope.asked.push(url));
+  });
+  const asked = () =>
+    worker.evaluate(() => (globalThis as unknown as { asked: string[] }).asked);
+  const unrelated = "http://127.0.0.1/unrelated?id=7";
+  await article.goto(unrelated);
+  await article.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(asked).toEqual([unrelated, unrelated]);
+  // The worker has the address. Give a request time to show up.
+  await article.waitForTimeout(700);
+  expect(await calls()).toEqual([]);
+  expect(sent.filter((to) => to.startsWith(process.env.NEXTAUTH_URL!))).toEqual(
+    [],
+  );
+
+  await article.evaluate(() => history.pushState(null, "", "/article"));
+  await expect.poll(labels).toContain("1 comment, 1 unread. " + MARKER);
+  expect((await calls()).map((c) => c.name)).toEqual(["links.forPage"]);
+  const other = "http://127.0.0.1/article?id=2";
+  await article.evaluate((to) => history.pushState(null, "", to), other);
+  await expect.poll(async () => (await asked()).at(-1)).toBe(other);
+  await article.waitForTimeout(700);
+  expect(await calls()).toHaveLength(1);
+  expect(await text()).not.toContain(MARKER);
+  await article.goBack();
+  await expect.poll(labels).toContain("1 comment, 1 unread. " + MARKER);
+});
+
+test("the 15-minute sync updates an open page after sharing and revoking", async ({
+  clipper,
+  db,
+}) => {
+  const { article, sync, pages, press, worker, text } = clipper;
+  const alarm = await worker.evaluate(() => chrome.alarms.get("sync"));
+  expect(alarm?.periodInMinutes).toBe(15);
+  const reader = await signIn(article.context(), db);
+  await sync();
+  expect(await pages()).toEqual([]);
+  const { grant } = await share(db, reader, ["From Carol"]);
+  await sync();
+  await expect.poll(text).toContain("1 comment, 1 unread. " + MARKER);
+  await db.linkInvitation.delete({ where: { id: grant.id } });
+  await sync();
+  await expect.poll(pages).toEqual([]);
+  await expect.poll(text).not.toContain(MARKER);
+
+  // The reader's own copy keeps the page on the list, but not Carol's notes.
+  await db.link.create({ data: { url, ownerId: reader.id } });
+  const again = await share(db, reader, ["Shared again"]);
+  await sync();
+  await expect.poll(text).toContain("1 comment, 1 unread. " + MARKER);
+  await press(MARKER);
+  await expect.poll(text).toContain("Shared by Carol");
+  // An open list also picks up what is added.
+  const mentions = async () => (await text()).split("Shared by Carol").length;
+  const before = await mentions();
+  const more = await share(db, reader, ["Added later"]);
+  await sync();
+  await expect.poll(text).toContain("2 comments, 2 unread. " + MARKER);
+  await expect.poll(mentions).toBeGreaterThan(before);
+  await db.linkInvitation.delete({ where: { id: more.grant.id } });
+  await db.linkInvitation.delete({ where: { id: again.grant.id } });
+  await sync();
+  await expect.poll(text).toContain("0 comments. " + MARKER);
+  await expect.poll(text).toContain("No discussions yet");
+  expect(await text()).not.toContain("Shared by Carol");
+
+  // Revoked notes go even if the list can't be loaded again.
+  const gone = await share(db, reader, ["Revoked offline"]);
+  await sync();
+  await expect.poll(text).toContain("Shared by Carol");
+  await db.linkInvitation.delete({ where: { id: gone.grant.id } });
+  await worker.evaluate(() => {
+    (globalThis as unknown as Recorder).held = "comment.getByLinkId";
+  });
+  await sync();
+  await expect.poll(text).not.toContain("Shared by Carol");
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as Recorder;
+    scope.held = undefined;
+    scope.release?.();
+  });
+
+  // Shared and revoked between two syncs, so the marker never knew about it.
+  await article.keyboard.press("Escape");
+  const brief = await share(db, reader, ["Briefly shared"]);
+  await press(MARKER);
+  await expect.poll(text).toContain("Shared by Carol");
+  await db.linkInvitation.delete({ where: { id: brief.grant.id } });
+  await sync();
+  await expect.poll(text).not.toContain("Shared by Carol");
+});
+
+test("signing out or switching accounts ends the previous reader's work", async ({
+  clipper,
+  db,
+}) => {
+  const { article, labels, sync, pages, press, worker, calls, text } = clipper;
+  const context = article.context();
+  const openApp = async () => {
+    const app = await context.newPage();
+    await app.goto(process.env.NEXTAUTH_URL!);
+    await app.close();
+    await article.bringToFront();
+  };
+  const alice = await signIn(context, db);
+  const { link, comments } = await share(db, alice, ["Topic"]);
+  // Each reader also has a page of their own, and nobody else's.
+  const own = async (reader: { id: string }, path: string) => {
+    await db.link.create({
+      data: { url: "http://127.0.0.1/" + path, ownerId: reader.id },
+    });
+    return [
+      await fingerprint(url),
+      await fingerprint("http://127.0.0.1/" + path),
+    ].sort();
+  };
+  const listed = async () => (await pages()).sort();
+  const aliceList = await own(alice, "alice");
+  const startReply = async () => {
+    await press(MARKER);
+    await expect.poll(text).toContain("Carol");
+    await article.keyboard.press("Tab");
+    await article.keyboard.press("Enter");
+    await expect.poll(labels).toContain("Reply to this highlight");
+    for (let i = 0; i < 3; i++) await article.keyboard.press("Tab");
+    await article.keyboard.insertText("Written by the previous reader");
+  };
+  await sync();
+  await expect.poll(listed).toEqual(aliceList);
+  await expect.poll(text).toContain(MARKER);
+  await startReply();
+
+  // Alice's reply is waiting for an answer she was entitled to. Bob can comment
+  // here too, so only the worker stops it from going further.
+  await worker.evaluate(() => {
+    // Only the lookup for this link, the last step before the reply is sent.
+    (globalThis as unknown as Recorder).held = "links.forPage.*linkId";
+  });
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Enter");
+  await expect
+    .poll(() =>
+      worker.evaluate(() => !!(globalThis as unknown as Recorder).release),
+    )
+    .toBe(true);
+  const bob = await signIn(context, db, "Bob");
+  await invite(db, link.id, bob.email);
+  const bobList = await own(bob, "bob");
+  await openApp();
+  await expect.poll(text).toContain("Your HighlightClub account changed.");
+  expect(await text()).not.toContain("Reply to this highlight");
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as Recorder;
+    scope.held = undefined;
+    scope.release?.();
+  });
+  await expect.poll(text).toContain("1 comment. " + MARKER);
+  expect(await listed()).toEqual(bobList);
+  await article.waitForTimeout(700); // for the released reply to go on
+  expect((await calls()).map((c) => c.name)).not.toContain("comment.create");
+
+  // Dana signs in without any app page loading. The server refuses the reply.
+  await startReply();
+  const waiting = (key: "release" | "read") =>
+    expect
+      .poll(() =>
+        worker.evaluate(
+          (key) => !!(globalThis as unknown as Recorder)[key],
+          key,
+        ),
+      )
+      .toBe(true);
+  const open = (key: "release" | "read") =>
+    worker.evaluate((key) => {
+      const scope = globalThis as unknown as Recorder;
+      const resume = scope[key];
+      scope[key] = undefined;
+      resume?.();
+    }, key);
+  // Hold an answer with Bob's list, and the moment his list is being cleared.
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as Recorder;
+    scope.release = undefined;
+    scope.held = "links.fingerprints";
+    const area = chrome.storage.local;
+    const get = area.get.bind(area);
+    const lists: string[][] = (scope.lists = []);
+    area.onChanged.addListener(({ pages }) => {
+      if (pages) lists.push(pages.newValue);
+    });
+    area.get = async (key) => {
+      if (key === "reader") {
+        area.get = get;
+        await new Promise<void>((resolve) => (scope.read = resolve));
+      }
+      return get(key);
+    };
+  });
+  await sync();
+  await waiting("release");
+  const dana = await signIn(context, db, "Dana");
+  await invite(db, link.id, dana.email);
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("Enter");
+  // Bob's late answer arrives in the middle of the clear and must not undo it.
+  // Everything of his goes before Dana's list arrives, if it ever does.
+  await waiting("read");
+  await open("release");
+  await article.waitForTimeout(300);
+  await open("read");
+  await waiting("release");
+  expect(
+    await worker.evaluate(() => (globalThis as unknown as Recorder).lists),
+  ).toEqual([[]]);
+  await expect.poll(text).not.toContain("Reply to this highlight");
+  await expect.poll(text).not.toContain(MARKER);
+  await worker.evaluate(() => {
+    const scope = globalThis as unknown as Recorder;
+    scope.held = undefined;
+    scope.release?.();
+  });
+  await expect.poll(text).toContain(MARKER);
+  expect(
+    await db.comment.findMany({
+      where: { linkId: link.id },
+      select: { id: true },
+    }),
+  ).toEqual([{ id: comments[0]?.id }]);
+
+  expect(await pages()).not.toEqual([]);
+  await context.clearCookies();
+  await openApp();
+  await expect.poll(pages).toEqual([]);
+  await expect.poll(text).not.toContain(MARKER);
+});
+
+const overlap = (a: Box, b: Box) =>
+  a.x < b.x + b.width &&
+  b.x < a.x + a.width &&
+  a.y < b.y + b.height &&
+  b.y < a.y + a.height;
+
+test("the marker moves by keyboard and drag, and steps aside for controls", async ({
+  clipper,
+  db,
+}) => {
+  test.setTimeout(75_000);
+  const { article, box, sync } = clipper;
+  const reader = await signIn(article.context(), db);
+  await share(db, reader, ["Hello"]);
+  await sync();
+  await expect.poll(() => box(MARKER)).toBeTruthy();
+  // Measure once the extension's font has replaced the fallback.
+  const at = async () => {
+    await article.evaluate(() => document.fonts.ready);
+    return (await box(MARKER))!;
+  };
+  const home = await at();
+  for (const kind of [
+    "edge",
+    "shadow",
+    "late",
+    "closed",
+    "iframe",
+    "frame",
+    "script",
+  ] as const) {
+    const obstacle = await article.evaluate(
+      async ({ kind, home }) => {
+        const frame = kind === "iframe" || kind === "frame";
+        const shadow = ["shadow", "late", "closed"].includes(kind);
+        const el = document.createElement(frame ? "iframe" : "div");
+        el.id = "obstacle";
+        // A few pixels wide or only touching the edge: easy to miss by sampling.
+        const spot =
+          kind === "edge"
+            ? [home.x - 40, home.y - 30, 60, 34]
+            : shadow
+              ? [home.x + home.width / 4 - 3, home.y + 4, 6, 12]
+              : kind === "script"
+                ? [home.x + home.width - 20, home.y + 5, 12, 10]
+                : kind === "frame"
+                  ? [innerWidth / 3, 0, (innerWidth * 2) / 3, innerHeight]
+                  : [
+                      home.x - 20,
+                      home.y - 10,
+                      home.width + 20,
+                      home.height + 20,
+                    ];
+        const [x, y, width, height] = spot;
+        const style = `position:fixed;padding:0;border:0;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+        document.body.append(el);
+        if (frame) {
+          el.tabIndex = -1;
+          el.style.cssText = style;
+        } else if (kind === "script") {
+          // Clickable through a parent that takes up no space itself.
+          el.style.cssText = "display:contents;cursor:pointer";
+          el.attachShadow({ mode: "closed" }).innerHTML =
+            `<div style="${style}"></div>`;
+        } else {
+          // A widget that builds itself after the marker has looked at it.
+          if (kind === "late") await new Promise((r) => setTimeout(r, 1500));
+          const mode = kind === "closed" ? "closed" : "open";
+          const root = shadow ? el.attachShadow({ mode }) : el;
+          root.innerHTML = `<button style="${style}"></button>`;
+        }
+        return { x: x!, y: y!, width: width!, height: height! };
+      },
+      { kind, home },
+    );
+    expect(overlap(home, obstacle), kind).toBe(true);
+    await expect
+      .poll(async () => overlap(await at(), obstacle), { message: kind })
+      .toBe(false);
+    await article.evaluate(() => document.querySelector("#obstacle")?.remove());
+    // Start each case from the same place.
+    await article.reload();
+    await expect.poll(at).toEqual(home);
+  }
+
+  // Clicks pass through these, so there is nothing to step aside for.
+  await article.evaluate(() => {
+    const strip = document.createElement("div");
+    strip.style.cssText =
+      "position:fixed;inset:0 0 0 auto;width:80px;cursor:pointer;pointer-events:none";
+    document.body.append(strip);
+    const button = document.createElement("button");
+    button.tabIndex = -1; // keep the marker first in the tab order
+    button.style.cssText = strip.style.cssText;
+    document.body.append(button);
+  });
+  await article.waitForTimeout(1500);
+  expect(await at()).toEqual(home);
+
+  await article.keyboard.press("Tab");
+  await article.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await at()).y).toBeLessThan(home.y);
+  await article.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await at()).x).toBeLessThan(20);
+  const moved = await at();
+  await article.reload();
+  await expect.poll(at).toEqual(moved);
+
+  await article.mouse.move(moved.x + 10, moved.y + 10);
+  await article.mouse.down();
+  await article.mouse.move(900, 500, { steps: 4 });
+  await article.mouse.up();
+  await expect.poll(async () => (await at()).x).toBe(home.x);
+  // Dropping it doesn't open the discussions.
+  expect(await clipper.labels()).not.toContain("Discussions on this page");
+});
+
+test("the marker can be hidden on one site or everywhere", async ({
+  clipper,
+  db,
+}) => {
+  test.setTimeout(60_000);
+  const { article, sync, press, popupURL, text } = clipper;
+  const reader = await signIn(article.context(), db);
+  const sites = ["http://127.0.0.1/", "http://other.test/"] as const;
+  for (const site of sites) await share(db, reader, ["Hello"], site);
+  await sync();
+  const visible = async (site: string) => {
+    await article.goto(site);
+    // Marks stay, so hovering the passage shows that the lookup is done.
+    await expect
+      .poll(() =>
+        article.evaluate(
+          () => CSS.highlights.get("knotion-passages")?.size ?? 0,
+        ),
+      )
+      .toBe(1);
+    return (await text()).includes(MARKER);
+  };
+  const [one, two] = sites;
+  // The quote must be unambiguous to be marked without a saved range.
+  await article.unroute(isArticle);
+  await article.route(isArticle, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><title>Article</title><p>" + quote,
+    }),
+  );
+  expect(await visible(two)).toBe(true);
+  expect(await visible(one)).toBe(true);
+  await press(MARKER);
+  await press("Hide on this site");
+  await expect.poll(text).not.toContain(MARKER);
+  expect(await visible(one)).toBe(false);
+  expect(await visible(two)).toBe(true);
+
+  await article.goto(one);
+  const popup = await article.context().newPage();
+  // The popup asks for the active tab.
+  await article.bringToFront();
+  await popup.goto(popupURL);
+  const here = popup.getByLabel("Show on 127.0.0.1");
+  await expect(here).not.toBeChecked();
+  await here.check();
+  await expect.poll(text).toContain(MARKER);
+
+  expect(await visible(two)).toBe(true);
+  await press(MARKER);
+  await press("Hide on all sites");
+  await expect.poll(text).not.toContain(MARKER);
+  expect(await visible(two)).toBe(false);
+  expect(await visible(one)).toBe(false);
+  await article.bringToFront();
+  await popup.reload();
+  await popup.getByLabel("Show on all sites").check();
+  await expect.poll(text).toContain(MARKER);
+  expect(await visible(one)).toBe(true);
 });

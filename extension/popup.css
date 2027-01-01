@@ -160,3 +160,27 @@ button:disabled {
   font-weight: 400;
   margin-top: 3px;
 }
+#marker {
+  border: 0;
+  border-top: 1px solid #dedad0;
+  margin: 20px 0 0;
+  padding: 16px 0 0;
+  min-width: 0;
+}
+#marker legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+#marker label {
+  clear: both;
+  padding-top: 8px;
+  font-weight: 400;
+}
+#marker input {
+  accent-color: #ad4123;
+  margin: 0 5px 0 0;
+  vertical-align: -2px;
+}

@@ -111,6 +111,11 @@ test("a new reader follows an emailed highlight through Google sign-in and accep
     .fill("I read this passage.");
   await passage.getByRole("button", { name: "Send reply" }).click();
   await expect(passage.getByText("I read this passage.")).toBeVisible();
+  // The draft matches too. It empties once the reply is saved, and leaving the
+  // page before that cancels it.
+  await expect(
+    passage.getByRole("textbox", { name: "Write a reply…" }),
+  ).toHaveValue("");
   await reader.goto(url);
   await expect(passage.getByText("I read this passage.")).toBeVisible();
 

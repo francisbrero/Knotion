@@ -34,6 +34,8 @@ The [earlier Library walkthrough](https://club.spraiandprai.com/margins-walkthro
 
 Save a page from the Chrome toolbar, or select a passage and click **Highlight**. Add a note and check who can see it before you save.
 
+Pages you saved or that were shared with you show a small marker with their comments as you browse. Pages are matched on your device against a [synced list of fingerprints](extension/README.md#the-synced-page-list), so unrelated pages are never sent to HighlightClub.
+
 [Chrome setup and web app options](https://club.spraiandprai.com/chrome) · [Download developer ZIP](https://github.com/francisbrero/Knotion/releases/latest/download/highlightclub-chrome.zip) · [Privacy](https://club.spraiandprai.com/privacy) · [Support](https://club.spraiandprai.com/support)
 
 The unpacked build is for local testing with Developer mode and manual updates. Readers can also highlight, share and reply in the web app without installing anything.

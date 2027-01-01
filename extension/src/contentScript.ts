@@ -1,5 +1,7 @@
 import { productName } from "../../src/lib/brand";
-import { article, fillChoices, library, request } from "./client";
+import { pageKey } from "../../src/lib/page";
+import { article, fillChoices, library, plural, request } from "./client";
+import { createMarker, type Place } from "./marker";
 import { rangeFinder, serialize } from "./range";
 import styles from "./clipper.css";
 
@@ -17,6 +19,15 @@ type SavedMark = {
   quote: string | null;
   author: { name: string | null };
   owner: string | null;
+  note?: boolean;
+};
+type Discussion = SavedMark & { comments: number; unread: number };
+type Restored = {
+  links: string[];
+  comments: number;
+  unread: number;
+  settings: { place?: Place; everywhere: boolean; site: boolean };
+  marks: (SavedMark & Parameters<ReturnType<typeof rangeFinder>>[0])[];
 };
 type Destination = {
   id: string;
@@ -26,7 +37,15 @@ type Destination = {
   shared: boolean;
 };
 const marks = new Map<Range, SavedMark>();
-let url = location.href;
+// Panels and marks belong to a page, whatever section the reader jumps to.
+const currentPage = () => pageKey(location.href);
+let url = currentPage();
+// Set while a list or thread is open, but not the highlight editor: brings the
+// panel in line with the links the reader can still open.
+let updatePanel: ((links: string[]) => void) | undefined;
+let fromMarker = false;
+// Unsent replies in the open panel, also to an overlapping highlight.
+let replies: Map<string, Draft> | undefined;
 let tool: HTMLElement | undefined;
 let panel: HTMLElement | undefined;
 let refreshTimer: number | undefined;
@@ -79,15 +98,36 @@ function paint() {
   if ("highlights" in CSS)
     CSS.highlights.set("knotion-passages", new Highlight(...marks.keys()));
 }
+const marker = createMarker(box, root, {
+  mount,
+  open: () => {
+    const fields = panel?.querySelectorAll("textarea") ?? [];
+    if (replies?.size || [...fields].some((field) => field.value.trim()))
+      toast("Send your draft or close it first.");
+    else void openList();
+  },
+  move: (place) => void request({ type: "marker", url: location.href, place }),
+});
+
 function dismiss() {
   window.clearInterval(refreshTimer);
   change = undefined;
+  updatePanel = undefined;
+  replies = undefined;
+  fromMarker = false;
   panel?.remove();
   panel = undefined;
   tool?.remove();
   tool = undefined;
   hint?.remove();
   if ("highlights" in CSS) CSS.highlights.delete("knotion-selection");
+}
+
+// Closing by hand returns the focus to where the panel was opened from.
+function close() {
+  const focus = fromMarker;
+  dismiss();
+  if (focus) marker.focus();
 }
 
 function openPanel(title: string) {
@@ -103,9 +143,9 @@ function openPanel(title: string) {
   icon.alt = "";
   icon.src = chrome.runtime.getURL("icons/icon48.png");
   brand.append(productName);
-  const close = element("button", head, "×", "close");
-  close.setAttribute("aria-label", "Close");
-  close.onclick = dismiss;
+  const button = element("button", head, "×", "close");
+  button.setAttribute("aria-label", "Close");
+  button.onclick = close;
   return container;
 }
 
@@ -184,7 +224,7 @@ async function openEditor(initial: Range) {
     save.hidden = true;
     link(footer, "Sign in ↗", library, "action");
   }
-  const info = await request({ type: "prepare", url: source });
+  const info = await request({ type: "prepare", url: location.href });
   if (panel !== container) return;
   if (info.login) return signedOut();
   if (info.error) {
@@ -193,7 +233,7 @@ async function openEditor(initial: Range) {
     return;
   }
   const { personal, discussions, choices } = info.data;
-  if (personal || discussions.length) void restorePage(source);
+  if (personal || discussions.length) void restorePage();
   if (!personal) fillChoices(select, choices, audience);
   const choose = (next?: Destination) => {
     item = next;
@@ -222,7 +262,7 @@ async function openEditor(initial: Range) {
     event.preventDefault();
     if (busy) return;
     if (
-      location.href !== source ||
+      currentPage() !== source ||
       range.toString().trim() !== quote.textContent
     ) {
       showError("This page changed. Select the passage again.");
@@ -240,7 +280,7 @@ async function openEditor(initial: Range) {
     const anchor = serialize(range);
     const result = await request({
       type: "highlight",
-      url: source,
+      url: location.href,
       title: document.title,
       quote: quote.textContent,
       text,
@@ -263,7 +303,7 @@ async function openEditor(initial: Range) {
     if (result.login) return signedOut();
     if (result.error) return showError(result.error);
     if (panel === container) dismiss();
-    if (location.href === source) {
+    if (currentPage() === source) {
       marks.set(range, {
         text,
         quote: quote.textContent,
@@ -274,6 +314,7 @@ async function openEditor(initial: Range) {
       });
       paint();
       toast("Highlight saved", article(result.data));
+      void restorePage();
     }
   };
 }
@@ -289,8 +330,99 @@ type Thread = {
   canComment: boolean;
   shared: boolean;
   audience: string;
+  unread: string[];
 };
 type Draft = { text: string; startedPrivate: boolean; parentId?: string };
+
+async function openList() {
+  const source = url;
+  const container = openPanel("Discussions on this page");
+  fromMarker = true;
+  const body = element("div", container, "", "discussions");
+  const heading = element("h2", body, "Discussions on this page");
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  const status = element("p", body, "Loading discussions…", "thread-status");
+  status.setAttribute("role", "status");
+  const list = element("div", body);
+  const footer = element("footer", body, "", "hide-marker");
+  for (const [label, hide] of [
+    ["Hide on this site", { site: true }],
+    ["Hide on all sites", { everywhere: true }],
+  ] as const) {
+    element("button", footer, label, "quiet").onclick = async () => {
+      const hidden = await request({
+        type: "marker",
+        url: location.href,
+        hide,
+      });
+      if (hidden.error) return toast(hidden.error);
+      marker.remove();
+      if (panel === container) dismiss();
+      toast("Marker hidden. Use the toolbar button to show it again.");
+    };
+  }
+
+  let shown: string | undefined;
+  let linkIds: string[] = [];
+  let latest = 0;
+  const refresh = async (links: string[]) => {
+    const turn = ++latest;
+    // Take revoked discussions away now, even if the next request fails.
+    if (linkIds.some((id) => !links.includes(id))) {
+      linkIds = [];
+      shown = undefined;
+      list.replaceChildren();
+      status.hidden = false;
+      status.textContent = "Loading discussions…";
+    }
+    const result = await request({ type: "discussions", url: location.href });
+    if (panel !== container || source !== currentPage() || turn !== latest)
+      return;
+    if (result.login || result.error) {
+      // Keep a list that is already there. Lost access closes it elsewhere.
+      if (shown === undefined)
+        status.textContent =
+          result.error ?? `Sign in to ${productName} to view discussions.`;
+      return;
+    }
+    const answer = JSON.stringify(result.data);
+    if (answer === shown) return;
+    shown = answer;
+    const threads: Discussion[] = result.data;
+    linkIds = threads.map((thread) => thread.linkId);
+    status.hidden = threads.length > 0;
+    status.textContent =
+      "No discussions yet. Select a passage on the page to start one.";
+    const focused = list.contains(root.activeElement);
+    list.replaceChildren();
+    for (const thread of threads) {
+      const item = element("button", list, "", "thread-item");
+      const name = thread.author.name ?? "Reader";
+      if (thread.note) element("span", item, thread.text || "Page note");
+      else element("q", item, thread.quote ?? "Saved selection");
+      element(
+        "small",
+        item,
+        [
+          thread.note ? "Page note by " + name : name,
+          thread.owner && "Shared by " + thread.owner,
+          plural(thread.comments, "comment"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+      if (thread.unread) element("b", item, thread.unread + " unread");
+      item.onclick = () => {
+        void openDiscussion([thread]);
+        fromMarker = true;
+      };
+    }
+    if (focused) heading.focus({ preventScroll: true });
+  };
+  updatePanel = (links) => void refresh(links);
+  await refresh([]);
+}
 
 async function openDiscussion(
   matches: SavedMark[],
@@ -300,29 +432,46 @@ async function openDiscussion(
   const mark = matches[index];
   if (!mark) return;
   const source = url;
-  const container = openPanel("Highlight discussion");
+  const subject = mark.note ? "page note" : "highlight";
+  const title = mark.note ? "Page note" : "Highlight discussion";
+  const container = openPanel(title);
+  const rows = new Map<SavedMark, Element | null>();
+  // Losing one of several overlapping highlights keeps the others, with what the
+  // reader is writing or sending there.
+  const keep = (left: SavedMark[]) => {
+    for (const m of matches.filter((m) => !left.includes(m))) {
+      drafts.delete(m.id);
+      rows.get(m)?.remove();
+    }
+    matches = left;
+    if (!left.length) dismiss();
+    else if (!left.includes(mark)) void openDiscussion(left, 0, drafts);
+    else if (left.length === 1) picker.remove();
+    else legend.textContent = overlapping();
+  };
+  updatePanel = (links) =>
+    keep(matches.filter((m) => links.includes(m.linkId)));
+  replies = drafts;
   const form = element("form", container);
-  const thread = { linkId: mark.linkId, focus: mark.id, url: source };
-  element("h2", form, "Highlight discussion");
-  if (matches.length > 1) {
-    const picker = element("fieldset", form);
-    element(
-      "legend",
+  const thread = { linkId: mark.linkId, focus: mark.id };
+  const seen = new Set<string>();
+  element("h2", form, title);
+  const overlapping = () => "Overlapping highlights (" + matches.length + ")";
+  const picker = element("fieldset", form);
+  const legend = element("legend", picker, overlapping());
+  for (const m of matches) {
+    const input = choice(
       picker,
-      "Overlapping highlights (" + matches.length + ")",
+      (m.owner ? "Shared by " + m.owner : "My library") +
+        " · " +
+        (m.text || m.quote || "Highlight").slice(0, 60),
+      m === mark,
+      () => void openDiscussion(matches, matches.indexOf(m), drafts),
     );
-    matches.forEach((m, i) =>
-      choice(
-        picker,
-        (m.owner ? "Shared by " + m.owner : "My library") +
-          " · " +
-          (m.text || m.quote || "Highlight").slice(0, 60),
-        i === index,
-        () => void openDiscussion(matches, i, drafts),
-      ),
-    );
+    rows.set(m, input.parentElement);
   }
-  element("blockquote", form, mark.quote ?? "Saved selection");
+  if (matches.length === 1) picker.remove();
+  if (!mark.note) element("blockquote", form, mark.quote ?? "Saved selection");
   const open = link(
     form,
     `Open discussion in ${productName} ↗`,
@@ -340,9 +489,9 @@ async function openDiscussion(
   const reference = element("span", target);
   const cancel = element("button", target, "×", "close");
   cancel.type = "button";
-  cancel.setAttribute("aria-label", "Reply to the highlight instead");
+  cancel.setAttribute("aria-label", "Reply to the " + subject + " instead");
   const label = element("label", form);
-  const caption = element("span", label, "Reply to this highlight");
+  const caption = element("span", label, "Reply to this " + subject);
   const reply = element("textarea", label);
   reply.maxLength = 10000;
   reply.rows = 2;
@@ -393,7 +542,7 @@ async function openDiscussion(
   function showTarget() {
     const parent = current?.comments.find((n) => n.id === parentId);
     target.hidden = !parent;
-    caption.textContent = parent ? "Your reply" : "Reply to this highlight";
+    caption.textContent = parent ? "Your reply" : "Reply to this " + subject;
     reference.textContent = parent
       ? "Replying to " + (parent.name ?? "Reader") + " · " + parent.text
       : "";
@@ -417,18 +566,23 @@ async function openDiscussion(
   // and draft intact while new messages arrive or permissions change.
   let fetching = false;
   async function refresh() {
-    if (fetching || sending || source !== location.href) return;
+    if (fetching || sending || source !== currentPage()) return;
     fetching = true;
-    const result = await request({ type: "thread", ...thread });
+    const result = await request({
+      type: "thread",
+      url: location.href,
+      ...thread,
+    });
     fetching = false;
-    if (panel !== container || source !== location.href || sending) return;
+    if (panel !== container || source !== currentPage() || sending) return;
     if (result.login || result.changed) {
-      dismiss();
       toast(
         result.error ?? `Sign in to ${productName} to view this discussion.`,
         library,
       );
-      void restorePage(source);
+      // Only this discussion is known to be gone. The others check themselves.
+      keep(result.login ? [] : matches.filter((m) => m !== mark));
+      void restorePage();
       return;
     }
     if (result.error) {
@@ -473,6 +627,23 @@ async function openDiscussion(
     status.hidden = next.canComment || !!reply.value;
     status.textContent = "You have view-only access.";
     update();
+    void acknowledge(next);
+  }
+  // Clear the Inbox messages for what is on screen. Only comments that are new
+  // in this panel count, so later refreshes don't undo "Mark unread".
+  async function acknowledge(shown: Thread) {
+    if (document.visibilityState !== "visible") return;
+    const commentIds = shown.unread.filter((id) => !seen.has(id));
+    for (const id of [thread.focus, ...shown.comments.map((n) => n.id)])
+      seen.add(id);
+    if (!commentIds.length) return;
+    const result = await request({
+      type: "read",
+      url: location.href,
+      commentIds,
+    });
+    if (result.data) void restorePage();
+    else for (const id of commentIds) seen.delete(id);
   }
   refreshTimer = window.setInterval(() => {
     if (document.visibilityState === "visible") void refresh();
@@ -480,25 +651,25 @@ async function openDiscussion(
   await refresh();
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (send.disabled || !current || source !== location.href) return;
+    if (send.disabled || !current || source !== currentPage()) return;
     sending = send.disabled = reply.disabled = true;
-    const picker = form.querySelector("fieldset");
-    if (picker) picker.disabled = true;
+    picker.disabled = true;
     send.textContent = "Sending…";
     const response = await request({
       type: "reply",
       text: reply.value.trim(),
       parentId,
       shared: current.shared,
+      url: location.href,
       ...thread,
     });
-    if (panel !== container || source !== location.href) return;
+    if (panel !== container || source !== currentPage()) return;
     if (response.login || response.error) {
       status.hidden = false;
       status.textContent =
         response.error ?? `Sign in to ${productName} to reply.`;
       sending = reply.disabled = false;
-      if (picker) picker.disabled = false;
+      picker.disabled = false;
       send.textContent = "Send reply";
       update();
       if (response.changed) void refresh();
@@ -506,6 +677,7 @@ async function openDiscussion(
     }
     dismiss();
     toast("Reply sent", article(response.data));
+    void restorePage();
   };
 }
 
@@ -564,30 +736,57 @@ function selection(event: MouseEvent | KeyboardEvent) {
 }
 
 let generation = 0;
-async function restorePage(page: string) {
+function clearPage() {
+  generation++;
+  marks.clear();
+  paint();
+  hint?.remove();
+  marker.remove();
+}
+async function restorePage() {
   const requestId = ++generation;
-  const result = await request({ type: "restore", url: page });
-  if (location.href !== page || requestId !== generation) return;
-  if (!result.data && !result.login) return;
+  const source = url;
+  const result = await request({ type: "restore", url: location.href });
+  if (currentPage() !== source || requestId !== generation) return;
+  // Keep what is shown if the app can't be reached. Having no data is an answer.
+  if (result.error) return;
+  const found: Restored | null | undefined = result.data;
+  if (!found) {
+    clearPage();
+    if (updatePanel) dismiss();
+    return;
+  }
   marks.clear();
   hint?.remove();
   const restore = rangeFinder();
-  for (const mark of result.data ?? []) {
+  for (const mark of found.marks) {
     const range = restore(mark);
     if (range) marks.set(range, { ...mark, quote: range.toString().trim() });
   }
   paint();
+  if (found.settings.everywhere || found.settings.site) marker.remove();
+  else {
+    mount();
+    marker.show(found, found.settings.place);
+  }
+  updatePanel?.(found.links);
 }
 function pageChanged() {
-  if (location.href === url) return;
-  url = location.href;
+  if (currentPage() === url) return;
+  url = currentPage();
   dismiss();
-  marks.clear();
-  paint();
-  void restorePage(url);
+  clearPage();
+  void restorePage();
 }
 
 if (location.origin === API_BASE_URL) {
+  // Signing in or out always loads a page of the app, and invitations are
+  // accepted here. Refresh the list of pages now instead of on the next alarm.
+  const sync = () => void request({ type: "sync", url: location.href });
+  sync();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") sync();
+  });
   // A reader opening the original from the app has already chosen the page.
   // Record its fingerprint locally so a first visit can show shared marks.
   const rememberOriginal = (event: MouseEvent) => {
@@ -606,17 +805,27 @@ if (location.origin === API_BASE_URL) {
   document.addEventListener("auxclick", rememberOriginal, true);
 } else {
   chrome.runtime.onMessage.addListener((message, sender) => {
-    if (
-      sender.id === chrome.runtime.id &&
-      message.type === "show-highlights" &&
-      message.url === location.href
-    ) {
-      pageChanged();
-      void restorePage(url);
+    if (sender.id !== chrome.runtime.id || message.type !== "synced") return;
+    if (message.switched) {
+      // Nothing shown to the previous reader may stay, drafts included.
+      if (panel) toast(`Your ${productName} account changed.`);
+      dismiss();
+      clearPage();
     }
+    pageChanged();
+    void restorePage();
   });
+  // A page kept for the Back button hears nothing about account changes.
+  window.addEventListener("pagehide", () => {
+    dismiss();
+    clearPage();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) void restorePage();
+  });
+  // This stays in the browser unless the page is on the synced list.
   window.addEventListener("focus", () => {
-    if (marks.size && !panel) void restorePage(location.href);
+    if (!panel) void restorePage();
   });
   document.addEventListener("mouseup", (e) => {
     pageChanged();
@@ -630,8 +839,7 @@ if (location.origin === API_BASE_URL) {
   // Keep typing inside the clipper from triggering the article's shortcuts.
   for (const type of ["keydown", "keyup", "keypress", "beforeinput", "input"]) {
     root.addEventListener(type, (e) => {
-      if (type === "keydown" && (e as KeyboardEvent).key === "Escape")
-        dismiss();
+      if (type === "keydown" && (e as KeyboardEvent).key === "Escape") close();
       e.stopPropagation();
     });
   }
@@ -684,8 +892,7 @@ if (location.origin === API_BASE_URL) {
     }
     hint?.remove();
   });
-  window.addEventListener("popstate", pageChanged);
-  window.addEventListener("hashchange", pageChanged);
-  window.navigation?.addEventListener("navigatesuccess", pageChanged);
-  void restorePage(url);
+  // Links, back and forward, and the history API all change the entry.
+  window.navigation.addEventListener("currententrychange", pageChanged);
+  void restorePage();
 }

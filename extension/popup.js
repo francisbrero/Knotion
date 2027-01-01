@@ -1,4 +1,4 @@
-import { article, library, fillChoices, request } from "./src/client";
+import { article, library, fillChoices, plural, request } from "./src/client";
 import { productName } from "../src/lib/brand";
 
 const $ = (id) => document.querySelector(id);
@@ -46,6 +46,22 @@ function ready(result) {
   } else return true;
   return false;
 }
+async function showMarkerSettings(url) {
+  const site = $("#marker-site");
+  const everywhere = $("#marker-everywhere");
+  $("#marker span").textContent = "Show on " + new URL(url).hostname;
+  async function update(hide) {
+    const { data } = await request({ type: "marker", url, hide });
+    if (!data) return;
+    site.checked = !data.site;
+    everywhere.checked = !data.everywhere;
+    site.disabled = data.everywhere;
+    $("#marker").hidden = false;
+  }
+  site.onchange = () => update({ site: !site.checked });
+  everywhere.onchange = () => update({ everywhere: !everywhere.checked });
+  await update();
+}
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url || !/^https?:\/\//.test(tab.url)) {
@@ -56,15 +72,10 @@ async function init() {
   const title = tab.title;
   $("#title").textContent = title || url;
   $("#host").textContent = new URL(url).hostname;
+  void showMarkerSettings(url);
   const result = await request({ type: "prepare", url });
   if (!ready(result)) return;
   const { personal, discussions } = result.data;
-  if (personal || discussions.length) {
-    // Refresh marks in an already-open tab after the reader opts in here.
-    void chrome.tabs
-      .sendMessage(tab.id, { type: "show-highlights", url })
-      .catch(() => {});
-  }
   const section = $("#discussions");
   for (const item of discussions) {
     const open = document.createElement("a");
@@ -76,8 +87,7 @@ async function init() {
     info.textContent =
       (item.canComment ? "Can comment" : "View only") +
       " · " +
-      item.commentCount +
-      (item.commentCount === 1 ? " comment" : " comments");
+      plural(item.commentCount, "comment");
     open.append(info);
     section.append(open);
     section.hidden = false;
